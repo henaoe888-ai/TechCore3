@@ -7,10 +7,11 @@ import smtplib
 import time
 import unicodedata
 from contextlib import asynccontextmanager
+from decimal import Decimal, InvalidOperation
 from typing import Literal
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import delete, select, update
 from sqlalchemy.orm import Session
@@ -22,11 +23,19 @@ from usuarios.models.models import (
     PasswordResetToken, Pedido, PedidoItem, Producto, SesionAutenticacion,
 )
 from usuarios.schemas.schemas import (
-    ChatIn, ChatOut, CheckoutIn, ConfirmarPagoIn, EstadoIn, EstadoPedidoIn, LoginIn, RolIn,
-    LoginOut, MensajeIn, PasswordIn, PasswordResetIn, PasswordResetRequestIn, PedidoOut,
-    PerfilIn, PersonalIn, ProductoIn, ProductoOut, RegistroIn, UsuarioOut,
+    ChatIn, ChatOut, CheckoutIn, EstadoIn, EstadoPedidoIn, LoginIn, RolIn,
+    LoginOut, MercadoPagoCheckoutOut, MensajeIn, PasswordIn, PasswordResetIn,
+    PasswordResetRequestIn, PedidoOut, PerfilIn, PersonalIn, ProductoIn, ProductoOut,
+    RegistroIn, UsuarioOut,
 )
 from migracion import migrar_desde_usuarios, migrar_inventario
+from mercadopago_service import (
+    MercadoPagoError,
+    cancel_order as cancelar_order_mercadopago,
+    create_checkout_order,
+    get_order as obtener_order_mercadopago,
+    verify_webhook_signature,
+)
 from security import crear_hash, verificar_password
 
 MODELOS = {"Cliente": Cliente, "Administrador": Administrador, "Empleado": Empleado}
@@ -152,6 +161,86 @@ def _restaurar_stock_pedido(db: Session, pedido: Pedido):
                 .where(Producto.id == item.producto_id)
                 .values(cantidad=Producto.cantidad + item.cantidad)
             )
+    pedido.stock_descontado = False
+
+
+def _reservar_stock_pedido(db: Session, pedido: Pedido) -> bool:
+    reservados = []
+    for item in pedido.items:
+        if item.producto_id is None:
+            continue
+        resultado = db.execute(
+            update(Producto)
+            .where(
+                Producto.id == item.producto_id,
+                Producto.estado == "Activo",
+                Producto.cantidad >= item.cantidad,
+            )
+            .values(cantidad=Producto.cantidad - item.cantidad)
+        )
+        if resultado.rowcount != 1:
+            for producto_id, cantidad in reservados:
+                db.execute(
+                    update(Producto)
+                    .where(Producto.id == producto_id)
+                    .values(cantidad=Producto.cantidad + cantidad)
+                )
+            return False
+        reservados.append((item.producto_id, item.cantidad))
+    pedido.stock_descontado = True
+    return True
+
+
+def _actualizar_pedido_mercadopago(db: Session, pedido: Pedido, order: dict):
+    order_id = str(order.get("id", ""))
+    if not order_id or order_id != pedido.referencia_pago:
+        raise HTTPException(status_code=409, detail="La referencia de pago no coincide con el pedido.")
+    if str(order.get("external_reference", "")) != str(pedido.id):
+        raise HTTPException(status_code=409, detail="Mercado Pago devolvió una referencia de pedido inválida.")
+    if (order.get("currency") or order.get("currency_id")) != "COP":
+        raise HTTPException(status_code=409, detail="La moneda del pago no coincide con pesos colombianos.")
+
+    try:
+        total = Decimal(str(order["total_amount"]))
+        total_pagado = Decimal(str(order.get("total_paid_amount", "0")))
+    except (KeyError, InvalidOperation, TypeError) as error:
+        raise HTTPException(status_code=502, detail="Mercado Pago devolvió importes inválidos.") from error
+    if not total.is_finite() or not total_pagado.is_finite() or total != Decimal(pedido.total):
+        raise HTTPException(status_code=409, detail="El total del pago no coincide con el pedido.")
+
+    estado = order.get("status")
+    detalle = order.get("status_detail")
+    if estado == "processed":
+        if detalle == "partially_refunded":
+            pedido.estado_pago = "Reembolso parcial"
+        elif total_pagado != total:
+            raise HTTPException(status_code=409, detail="Mercado Pago aún no confirma el pago completo.")
+        else:
+            pedido.estado_pago = "Aprobado"
+
+        if detalle == "partially_refunded":
+            return
+        if not pedido.stock_descontado and not _reservar_stock_pedido(db, pedido):
+            pedido.estado_pago = "Aprobado - revisar inventario"
+            pedido.estado = "Pendiente"
+            logger.error("Pago aprobado con stock insuficiente para el pedido %s.", pedido.id)
+            return
+        pedido.estado = "Realizado"
+    elif estado in ("canceled", "failed"):
+        pedido.estado_pago = "Vencido" if detalle == "expired" else "Rechazado"
+        pedido.estado = "Cancelado"
+        _restaurar_stock_pedido(db, pedido)
+    elif estado == "refunded":
+        if pedido.estado != "Realizado":
+            _restaurar_stock_pedido(db, pedido)
+        pedido.estado_pago = "Reembolsado"
+        pedido.estado = "Cancelado"
+    elif estado == "charged_back":
+        pedido.estado_pago = "Contracargo"
+        pedido.estado = "Cancelado"
+    elif pedido.estado_pago not in ("Aprobado", "Reembolso parcial", "Reembolsado", "Contracargo"):
+        pedido.estado_pago = "Pendiente"
+        pedido.estado = "Pendiente"
 
 
 def es_consulta_catalogo_completo(pregunta: str) -> bool:
@@ -595,6 +684,9 @@ def borrar_usuario(rol: Literal["Cliente", "Empleado"], usuario_id: int, db: Ses
     persona = buscar(db, MODELOS[rol], usuario_id, rol)
     if rol == "Cliente":
         for pedido in db.scalars(select(Pedido).where(Pedido.cliente_id == persona.id)).all():
+            if pedido.metodo_pago == "Mercado Pago":
+                pedido.cliente_id = None
+                continue
             _restaurar_stock_pedido(db, pedido)
             db.delete(pedido)
     db.add(CuentaEliminada(rol=rol, usuario_id=persona.id, correo=persona.correo))
@@ -604,58 +696,122 @@ def borrar_usuario(rol: Literal["Cliente", "Empleado"], usuario_id: int, db: Ses
     return {"message": "Usuario eliminado correctamente"}
 
 
-@app.post("/pedidos", response_model=PedidoOut, status_code=201)
-def crear_pedido(data: CheckoutIn, db: Session = Depends(get_db),
-    cliente: Persona = Depends(usuario_autenticado)):
+@app.post("/pedidos/mercadopago", response_model=MercadoPagoCheckoutOut, status_code=201)
+def crear_pedido_mercadopago(data: CheckoutIn, db: Session = Depends(get_db),
+                             cliente: Persona = Depends(usuario_autenticado)):
     if cliente.rol != "Cliente":
         raise HTTPException(status_code=403, detail="Solo los clientes pueden realizar pedidos")
-    metodo_pago = data.metodo_pago
-    destinos_esperados = {
-        "Nequi": "3145598129",
-        "Bancolombia": "11200542712",
-    }
-    destino_esperado = destinos_esperados.get(metodo_pago)
-    if destino_esperado and (data.destino_pago or "").strip() != destino_esperado:
-        raise HTTPException(status_code=422, detail="Ingresa el destino correcto de TechCore.")
-    if destino_esperado is None and data.destino_pago is not None:
-        raise HTTPException(status_code=422, detail="Este método no requiere un destino bancario.")
-    if data.monto_confirmado is None:
-        raise HTTPException(status_code=422, detail="Ingresa el valor exacto para simular el pago.")
-    referencia_pago = f"SIM-{int(time.time())}-{secrets.token_hex(4).upper()}"
-    efectivo = metodo_pago in ("Efecty", "Gana")
-    aprobado = not efectivo and secrets.randbelow(100) < 80
-
-    if efectivo:
-        estado_pago = "Pendiente"
-        estado_pedido = "Pendiente"
-    elif aprobado:
-        estado_pago = "Aprobado (simulado)"
-        estado_pedido = "Realizado"
-    else:
-        estado_pago = "Rechazado (simulado)"
-        estado_pedido = "Cancelado"
+    if not os.getenv("MERCADOPAGO_ACCESS_TOKEN", "").strip():
+        raise HTTPException(
+            status_code=503,
+            detail="El pago está deshabilitado. Configura MERCADOPAGO_ACCESS_TOKEN en el backend.",
+        )
+    if not os.getenv("MERCADOPAGO_WEBHOOK_SECRET", "").strip():
+        raise HTTPException(
+            status_code=503,
+            detail="El pago está deshabilitado. Configura MERCADOPAGO_WEBHOOK_SECRET en el backend.",
+        )
 
     pedido = _crear_pedido_con_stock(
         db,
         cliente.id,
         data.items,
-        estado=estado_pedido,
-        metodo_pago=metodo_pago,
-        estado_pago=estado_pago,
-        referencia_pago=referencia_pago,
+        estado="Pendiente",
+        metodo_pago="Mercado Pago",
+        estado_pago="Pendiente",
+        referencia_pago="",
         nombre_cliente=data.nombre_cliente.strip(),
         correo_cliente=str(data.correo_cliente),
         telefono=data.telefono.strip(),
         direccion=data.direccion.strip(),
         ciudad=data.ciudad.strip(),
         departamento=data.departamento.strip(),
-        descontar_stock=efectivo or aprobado,
-        monto_confirmado=data.monto_confirmado,
+        descontar_stock=True,
     )
 
     db.commit()
     db.refresh(pedido)
-    return pedido
+    frontend_url = os.getenv("FRONTEND_URL", "https://techcore-frontend.onrender.com").rstrip("/")
+    try:
+        mercado_pago_order = create_checkout_order(pedido, frontend_url)
+    except MercadoPagoError as error:
+        _restaurar_stock_pedido(db, pedido)
+        pedido.estado = "Cancelado"
+        pedido.estado_pago = "Error"
+        db.commit()
+        raise HTTPException(
+            status_code=503 if error.status_code == 503 else 502,
+            detail=str(error),
+        ) from error
+
+    mercado_pago_id = str(mercado_pago_order.get("id", ""))
+    checkout_url = mercado_pago_order.get("checkout_url")
+    try:
+        response_total = Decimal(str(mercado_pago_order["total_amount"]))
+    except (KeyError, InvalidOperation, TypeError) as error:
+        response_total = None
+
+    if (
+        not mercado_pago_id
+        or not isinstance(checkout_url, str)
+        or not checkout_url.startswith("https://")
+        or str(mercado_pago_order.get("external_reference", "")) != str(pedido.id)
+        or response_total != Decimal(pedido.total)
+        or mercado_pago_order.get("currency") != "COP"
+    ):
+        if mercado_pago_id:
+            try:
+                cancelar_order_mercadopago(mercado_pago_id)
+            except MercadoPagoError:
+                logger.exception("No se pudo cancelar una order de Mercado Pago con respuesta inválida.")
+        _restaurar_stock_pedido(db, pedido)
+        pedido.estado = "Cancelado"
+        pedido.estado_pago = "Error"
+        db.commit()
+        raise HTTPException(status_code=502, detail="Mercado Pago devolvió datos de pago inválidos.")
+
+    pedido.referencia_pago = mercado_pago_id
+    db.commit()
+    return MercadoPagoCheckoutOut(pedido_id=pedido.id, checkout_url=checkout_url)
+
+
+@app.post("/webhooks/mercadopago")
+def recibir_webhook_mercadopago(request: Request, db: Session = Depends(get_db)):
+    webhook_secret = os.getenv("MERCADOPAGO_WEBHOOK_SECRET", "").strip()
+    if not webhook_secret:
+        raise HTTPException(status_code=503, detail="El webhook de Mercado Pago no está configurado.")
+
+    data_id = request.query_params.get("data.id")
+    if not verify_webhook_signature(
+        request.headers.get("x-signature"),
+        request.headers.get("x-request-id"),
+        data_id,
+        webhook_secret,
+    ):
+        raise HTTPException(status_code=401, detail="Firma de notificación inválida.")
+
+    if request.query_params.get("type") != "order":
+        return {"received": True}
+
+    try:
+        mercado_pago_order = obtener_order_mercadopago(data_id)
+    except MercadoPagoError as error:
+        raise HTTPException(status_code=502, detail=str(error)) from error
+
+    try:
+        pedido_id = int(mercado_pago_order.get("external_reference", ""))
+    except (TypeError, ValueError):
+        logger.warning("Notificación de Mercado Pago sin referencia local válida.")
+        return {"received": True}
+
+    pedido = db.get(Pedido, pedido_id)
+    if pedido is None:
+        logger.warning("Notificación recibida para pedido local inexistente: %s.", pedido_id)
+        return {"received": True}
+
+    _actualizar_pedido_mercadopago(db, pedido, mercado_pago_order)
+    db.commit()
+    return {"received": True}
 
 
 @app.post("/chatbot", response_model=ChatOut)
@@ -819,6 +975,15 @@ def ver_pedidos(cliente_id: int | None = None, db: Session = Depends(get_db),
     return db.scalars(consulta.order_by(Pedido.id.desc())).all()
 
 
+@app.get("/pedidos/{pedido_id}", response_model=PedidoOut)
+def ver_pedido(pedido_id: int, db: Session = Depends(get_db),
+               usuario: Persona = Depends(usuario_autenticado)):
+    pedido = buscar(db, Pedido, pedido_id, "Pedido")
+    if usuario.rol == "Cliente" and pedido.cliente_id != usuario.id:
+        raise HTTPException(status_code=403, detail="No tienes permiso para consultar este pedido")
+    return pedido
+
+
 @app.delete("/pedidos/{pedido_id}")
 def eliminar_pedido(pedido_id: int, db: Session = Depends(get_db),
                     usuario: Persona = Depends(usuario_autenticado)):
@@ -828,6 +993,41 @@ def eliminar_pedido(pedido_id: int, db: Session = Depends(get_db),
             raise HTTPException(status_code=403, detail="No tienes permiso para cancelar este pedido")
     elif usuario.rol != "Administrador":
         raise HTTPException(status_code=403, detail="No tienes permiso para eliminar pedidos")
+
+    if pedido.metodo_pago == "Mercado Pago":
+        estados_pagados = ("Aprobado", "Aprobado - revisar inventario", "Reembolso parcial", "Reembolsado", "Contracargo")
+        if pedido.estado_pago in estados_pagados:
+            raise HTTPException(
+                status_code=409,
+                detail="No se puede eliminar un pedido pagado. Gestiona reembolsos desde Mercado Pago.",
+            )
+        if pedido.estado_pago == "Pendiente":
+            if not pedido.referencia_pago:
+                raise HTTPException(status_code=409, detail="El pedido no tiene una referencia de Mercado Pago cancelable.")
+            try:
+                cancelar_order_mercadopago(pedido.referencia_pago)
+            except MercadoPagoError as error:
+                if error.status_code != 409:
+                    raise HTTPException(status_code=502, detail=str(error)) from error
+            try:
+                mercado_pago_order = obtener_order_mercadopago(pedido.referencia_pago)
+            except MercadoPagoError as error:
+                raise HTTPException(status_code=502, detail=str(error)) from error
+            if mercado_pago_order.get("status") not in ("canceled", "failed"):
+                _actualizar_pedido_mercadopago(db, pedido, mercado_pago_order)
+                db.commit()
+                raise HTTPException(
+                    status_code=409,
+                    detail="Mercado Pago ya está procesando el pago y no permite cancelarlo.",
+                )
+            _actualizar_pedido_mercadopago(db, pedido, mercado_pago_order)
+            db.commit()
+        db.refresh(pedido)
+        return {
+            "message": "El pedido de Mercado Pago se conserva en el historial.",
+            "pedido": PedidoOut.model_validate(pedido).model_dump(mode="json"),
+        }
+
     _restaurar_stock_pedido(db, pedido)
     db.delete(pedido)
     db.commit()
@@ -838,7 +1038,40 @@ def eliminar_pedido(pedido_id: int, db: Session = Depends(get_db),
 def cambiar_estado_pedido(pedido_id: int, data: EstadoPedidoIn, db: Session = Depends(get_db),
     _: Persona = Depends(solo("Administrador", "Empleado"))):
     pedido = buscar(db, Pedido, pedido_id, "Pedido")
-    if pedido.estado_pago in ("Pendiente", "Rechazado (simulado)") and data.estado not in ("Pendiente", "Cancelado"):
+    if (
+        pedido.metodo_pago == "Mercado Pago"
+        and pedido.estado_pago == "Pendiente"
+        and data.estado == "Cancelado"
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="Cancela el pago desde la acción de Mercado Pago para liberar la reserva correctamente.",
+        )
+    if (
+        pedido.metodo_pago == "Mercado Pago"
+        and pedido.estado_pago in (
+            "Aprobado",
+            "Aprobado - revisar inventario",
+            "Reembolso parcial",
+            "Reembolsado",
+            "Contracargo",
+        )
+        and data.estado == "Cancelado"
+    ):
+        raise HTTPException(
+            status_code=409,
+            detail="No se puede cancelar un pedido pagado sin gestionar primero el reembolso en Mercado Pago.",
+        )
+    if pedido.estado_pago in (
+        "Pendiente",
+        "Rechazado",
+        "Rechazado (simulado)",
+        "Vencido",
+        "Error",
+        "Aprobado - revisar inventario",
+        "Reembolsado",
+        "Contracargo",
+    ) and data.estado not in ("Pendiente", "Cancelado"):
         raise HTTPException(
             status_code=409,
             detail="No se puede procesar el pedido hasta confirmar el pago.",
@@ -851,26 +1084,6 @@ def cambiar_estado_pedido(pedido_id: int, data: EstadoPedidoIn, db: Session = De
     db.commit()
     db.refresh(pedido)
 
-    return pedido
-
-
-@app.patch("/pedidos/{pedido_id}/pago", response_model=PedidoOut)
-def confirmar_pago_simulado(pedido_id: int, data: ConfirmarPagoIn, db: Session = Depends(get_db),
-                            _: Persona = Depends(solo("Administrador", "Empleado"))):
-    pedido = buscar(db, Pedido, pedido_id, "Pedido")
-    if (
-        pedido.estado != "Pendiente"
-        or pedido.metodo_pago not in ("Efecty", "Gana")
-        or pedido.estado_pago != "Pendiente"
-    ):
-        raise HTTPException(
-            status_code=409,
-            detail="Solo se pueden confirmar pagos pendientes de Efecty o Gana.",
-        )
-    pedido.estado_pago = data.estado_pago
-    pedido.estado = "Realizado"
-    db.commit()
-    db.refresh(pedido)
     return pedido
 
 

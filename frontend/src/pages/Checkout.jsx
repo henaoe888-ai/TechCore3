@@ -1,9 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { api } from '../utils/api'
 
 const money = (value) => `$${Number(value).toLocaleString('es-CO')}`
-const DIGITAL_PAYMENT_METHODS = ['Nequi', 'Bancolombia']
-const AMOUNT_REQUIRED_METHODS = [...DIGITAL_PAYMENT_METHODS, 'Efecty', 'Gana']
 const CHECKOUT_FIELDS = [
   'nombre_cliente',
   'correo_cliente',
@@ -11,27 +9,6 @@ const CHECKOUT_FIELDS = [
   'direccion',
   'ciudad',
   'departamento',
-]
-const PAYMENT_DESTINATIONS = {
-  Nequi: '3145598129',
-  Bancolombia: '11200542712',
-}
-
-const PAYMENT_GROUPS = [
-  {
-    title: 'Transferencias y billeteras digitales',
-    methods: [
-      { id: 'Nequi', description: 'Billetera digital', logo: '/img/payments/nequi.svg' },
-      { id: 'Bancolombia', description: 'Transferencia bancaria', logo: '/img/payments/bancolombia.svg' },
-    ],
-  },
-  {
-    title: 'Pagos en efectivo',
-    methods: [
-      { id: 'Efecty', description: 'Pago en punto físico', logo: '/img/payments/efecty.svg' },
-      { id: 'Gana', description: 'Pago en punto físico', logo: '/img/payments/gana.svg' },
-    ],
-  },
 ]
 
 function validateCheckoutField(name, value) {
@@ -65,58 +42,36 @@ function validateCheckoutField(name, value) {
   return ''
 }
 
-function validateConfirmedAmount(value, total, method) {
-  if (!AMOUNT_REQUIRED_METHODS.includes(method)) return ''
-  const amount = value.trim()
-  if (!amount) return 'Ingresa el valor exacto del pedido.'
-  if (!/^\d+$/.test(amount) || !Number.isSafeInteger(Number(amount))) {
-    return 'Ingresa un valor entero válido en pesos colombianos.'
-  }
-  if (Number(amount) !== total) {
-    return `El valor debe coincidir con el total: ${money(total)}.`
-  }
-  return ''
-}
-
-function validatePaymentDestination(value, method) {
-  if (!DIGITAL_PAYMENT_METHODS.includes(method)) return ''
-  if (!value.trim()) return 'Este dato es obligatorio.'
-  if (!/^\d+$/.test(value)) return 'Ingresa solo números.'
-  if (value !== PAYMENT_DESTINATIONS[method]) {
-    return 'Ingresa el destino indicado para TechCore.'
-  }
-  return ''
-}
-
 function paymentMessage(order) {
-  if (order.estado_pago === 'Aprobado (simulado)') {
-    return 'Pago aprobado. Tu pedido está confirmado.'
+  if (order.estado_pago === 'Aprobado') {
+    return 'Mercado Pago confirmó el pago. Tu pedido está confirmado.'
   }
-  if (order.estado_pago === 'Rechazado (simulado)') {
-    return 'El pago fue rechazado. Puedes intentarlo de nuevo.'
+  if (order.estado_pago === 'Aprobado - revisar inventario') {
+    return 'Mercado Pago confirmó el cobro. Estamos revisando la disponibilidad del pedido.'
   }
-  return 'Pedido registrado. Pago pendiente.'
-}
-
-function PaymentLogo({ method, logo }) {
-  return (
-    <span className={`payment-method-brand payment-method-brand-${method.toLowerCase()}`}>
-      <img className="payment-method-logo" src={logo} alt={`Logo oficial de ${method}`} />
-    </span>
-  )
+  if (order.estado_pago === 'Rechazado' || order.estado_pago === 'Vencido') {
+    return 'El pago no se completó. Puedes iniciar un nuevo intento.'
+  }
+  if (order.estado_pago === 'Reembolsado') {
+    return 'Mercado Pago notificó que el pago fue reembolsado.'
+  }
+  if (order.estado_pago === 'Contracargo') {
+    return 'Mercado Pago notificó un contracargo para este pago.'
+  }
+  if (order.estado_pago === 'Reembolso parcial') {
+    return 'Mercado Pago notificó un reembolso parcial. Contacta a soporte para revisar el pedido.'
+  }
+  return 'Estamos esperando la confirmación de Mercado Pago. El estado se actualizará al recibir su notificación.'
 }
 
 export default function Checkout({ currentUser, items, onBack, onPurchaseComplete }) {
-  const [paymentMethod, setPaymentMethod] = useState('')
-  const [paymentDestination, setPaymentDestination] = useState('')
-  const [destinationTouched, setDestinationTouched] = useState(false)
-  const [confirmedAmount, setConfirmedAmount] = useState('')
-  const [amountTouched, setAmountTouched] = useState(false)
   const [touched, setTouched] = useState({})
   const [attempted, setAttempted] = useState(false)
   const [result, setResult] = useState(null)
   const [busy, setBusy] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
+  const returnOrderId = new URLSearchParams(window.location.search).get('pedido_id')
   const [form, setForm] = useState({
     nombre_cliente: `${currentUser.nombre} ${currentUser.apellido}`.trim(),
     correo_cliente: currentUser.email,
@@ -135,8 +90,36 @@ export default function Checkout({ currentUser, items, onBack, onPurchaseComplet
   const fieldErrors = Object.fromEntries(
     CHECKOUT_FIELDS.map((name) => [name, validateCheckoutField(name, form[name])])
   )
-  const amountError = validateConfirmedAmount(confirmedAmount, subtotal, paymentMethod)
-  const destinationError = validatePaymentDestination(paymentDestination, paymentMethod)
+
+  useEffect(() => {
+    if (!returnOrderId) return undefined
+    let active = true
+
+    const loadReturnedOrder = async () => {
+      setBusy(true)
+      try {
+        let order
+        for (let attempt = 0; attempt < 7; attempt += 1) {
+          order = await api(`/pedidos/${encodeURIComponent(returnOrderId)}`, { user: currentUser })
+          if (!active) return
+          setResult(order)
+          if (order.estado_pago !== 'Pendiente' || attempt === 6) break
+          await new Promise((resolve) => setTimeout(resolve, 2000))
+        }
+        if (active && order) {
+          await onPurchaseComplete(order)
+          window.history.replaceState({}, '', window.location.pathname)
+        }
+      } catch (loadError) {
+        if (active) setError(loadError.message)
+      } finally {
+        if (active) setBusy(false)
+      }
+    }
+
+    loadReturnedOrder()
+    return () => { active = false }
+  }, [currentUser, onPurchaseComplete, returnOrderId])
 
   const updateField = (event) => {
     const { name, value } = event.target
@@ -178,27 +161,21 @@ export default function Checkout({ currentUser, items, onBack, onPurchaseComplet
     setAttempted(true)
     setTouched(Object.fromEntries(CHECKOUT_FIELDS.map((name) => [name, true])))
 
-    if (items.length === 0 || !paymentMethod) return
-    if (Object.values(fieldErrors).some(Boolean) || amountError || destinationError) return
+    if (items.length === 0) return
+    if (Object.values(fieldErrors).some(Boolean)) return
 
     setBusy(true)
     setError('')
     try {
-      const order = await api('/pedidos', {
+      const checkout = await api('/pedidos/mercadopago', {
         method: 'POST',
         user: currentUser,
         body: {
           ...form,
-          metodo_pago: paymentMethod,
-          monto_confirmado: Number(confirmedAmount),
-          ...(DIGITAL_PAYMENT_METHODS.includes(paymentMethod)
-            ? { destino_pago: paymentDestination }
-            : {}),
           items: items.map((item) => ({ producto_id: item.id, cantidad: item.qty })),
         },
       })
-      setResult(order)
-      await onPurchaseComplete(order)
+      window.location.assign(checkout.checkout_url)
     } catch (purchaseError) {
       setError(purchaseError.message)
     } finally {
@@ -206,15 +183,19 @@ export default function Checkout({ currentUser, items, onBack, onPurchaseComplet
     }
   }
 
-  const retry = () => {
-    setResult(null)
-    setPaymentMethod('')
-    setPaymentDestination('')
-    setDestinationTouched(false)
-    setConfirmedAmount('')
-    setAmountTouched(false)
-    setTouched({})
-    setAttempted(false)
+  const refreshPaymentStatus = async () => {
+    if (!result) return
+    setRefreshing(true)
+    setError('')
+    try {
+      const order = await api(`/pedidos/${result.id}`, { user: currentUser })
+      setResult(order)
+      await onPurchaseComplete(order)
+    } catch (refreshError) {
+      setError(refreshError.message)
+    } finally {
+      setRefreshing(false)
+    }
   }
 
   return (
@@ -224,11 +205,11 @@ export default function Checkout({ currentUser, items, onBack, onPurchaseComplet
           <div>
             <div className="checkout-heading-meta">
               <span className="eyebrow">Finalizar pedido</span>
-              <span className="checkout-mode-pill">Entorno de prueba</span>
+              <span className="checkout-mode-pill">Pago seguro</span>
             </div>
             <h1 className="section-title">{result ? 'Confirmación de compra' : 'Finalizar compra'}</h1>
             <p className="section-sub">
-              Revisa los productos, tus datos y el método de pago antes de confirmar.
+              Revisa tus datos y el pedido. El pago se completa en el sitio seguro de Mercado Pago.
             </p>
           </div>
           <button type="button" className="btn" onClick={onBack}>Volver a la tienda</button>
@@ -239,183 +220,74 @@ export default function Checkout({ currentUser, items, onBack, onPurchaseComplet
         {result && (
           <div
             className={`alert ${
-              result.estado_pago === 'Rechazado (simulado)'
+              ['Rechazado', 'Vencido', 'Error', 'Contracargo'].includes(result.estado_pago)
                 ? 'alert-error'
                 : result.estado_pago === 'Pendiente'
                   ? 'alert-info'
-                  : 'alert-success'
+                  : ['Aprobado', 'Reembolso parcial', 'Reembolsado'].includes(result.estado_pago)
+                    ? 'alert-success'
+                    : 'alert-info'
             }`}
             role="status"
           >
             <strong>
-              {result.estado_pago === 'Aprobado (simulado)'
+              {result.estado_pago === 'Aprobado'
                 ? '¡Compra confirmada!'
-                : result.estado_pago === 'Rechazado (simulado)'
-                  ? 'Compra no aprobada'
-                  : 'Pedido pendiente de pago'}
+                : ['Rechazado', 'Vencido', 'Error'].includes(result.estado_pago)
+                  ? 'Pago no completado'
+                  : result.estado_pago === 'Pendiente'
+                    ? 'Pago pendiente de confirmación'
+                    : result.estado_pago}
             </strong>
             <p>{paymentMessage(result)}</p>
-            {result.metodo_pago === 'Efecty' || result.metodo_pago === 'Gana' ? (
-              <p>
-                Referencia: <strong>{result.referencia_pago}</strong> · Valor pendiente: <strong>{money(result.total)}</strong>.
-              </p>
-            ) : (
-              <p>Referencia: <strong>{result.referencia_pago}</strong></p>
+            <p>Referencia de Mercado Pago: <strong>{result.referencia_pago || '—'}</strong></p>
+            {result.estado_pago === 'Pendiente' && (
+              <button type="button" className="btn" onClick={refreshPaymentStatus} disabled={refreshing}>
+                {refreshing ? 'Consultando...' : 'Consultar estado del pago'}
+              </button>
             )}
           </div>
         )}
 
         <div className="checkout-layout">
           {!result ? (
-            <form className="checkout-card" onSubmit={confirmPurchase} noValidate>
-              <h2>Datos del cliente</h2>
-              {renderField('nombre_cliente', 'Nombre completo', { maxLength: 120 })}
-              {renderField('correo_cliente', 'Correo electrónico', { type: 'email', maxLength: 100 })}
-              {renderField('telefono', 'Número de contacto', {
-                type: 'tel',
-                pattern: '[0-9+(). -]{7,30}',
-                title: 'Ingresa un teléfono válido de 7 a 15 dígitos.',
-                maxLength: 30,
-              })}
-              {renderField('direccion', 'Dirección de entrega', { maxLength: 200 })}
-              <div className="checkout-fields">
-                {renderField('ciudad', 'Ciudad', { maxLength: 80 })}
-                {renderField('departamento', 'Departamento', { maxLength: 80 })}
-              </div>
-
-              <h2 className="payment-methods-title">Método de pago</h2>
-              {PAYMENT_GROUPS.map((group) => (
-                <fieldset key={group.title} className="payment-method-group">
-                  <legend>{group.title}</legend>
-                  <div className="payment-method-grid">
-                    {group.methods.map((method) => (
-                      <button
-                        key={method.id}
-                        type="button"
-                        className={`payment-method-card ${paymentMethod === method.id ? 'selected' : ''}`}
-                        aria-pressed={paymentMethod === method.id}
-                        onClick={() => {
-                          setPaymentMethod(method.id)
-                          setPaymentDestination('')
-                          setDestinationTouched(false)
-                        }}
-                      >
-                        <PaymentLogo method={method.id} logo={method.logo} />
-                        <span className="payment-method-copy">
-                          <strong>{method.id}</strong>
-                          <small>{method.description}</small>
-                        </span>
-                        <span className="payment-method-check" aria-hidden="true">
-                          {paymentMethod === method.id ? '✓' : ''}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                </fieldset>
-              ))}
-              {attempted && !paymentMethod && (
-                <p className="checkout-field-error" role="alert">Selecciona un método de pago.</p>
-              )}
-
-              {AMOUNT_REQUIRED_METHODS.includes(paymentMethod) && (
-                <div className="payment-instructions">
-                  <h3>
-                    {DIGITAL_PAYMENT_METHODS.includes(paymentMethod)
-                      ? `Pagar con ${paymentMethod}`
-                      : `Pago en ${paymentMethod}`}
-                  </h3>
-                  {DIGITAL_PAYMENT_METHODS.includes(paymentMethod) ? (
-                    <>
-                      <p>
-                        {paymentMethod === 'Nequi'
-                          ? 'Celular de destino de TechCore:'
-                          : 'Cuenta de ahorros de TechCore:'}{' '}
-                        <strong>{PAYMENT_DESTINATIONS[paymentMethod]}</strong>
-                      </p>
-                      <label className="checkout-field" htmlFor="destino-pago">
-                        {paymentMethod === 'Nequi'
-                          ? 'Ingresa el celular de destino'
-                          : 'Ingresa la cuenta de ahorros'}
-                        <input
-                          id="destino-pago"
-                          type="text"
-                          inputMode="numeric"
-                          pattern="[0-9]*"
-                          maxLength={PAYMENT_DESTINATIONS[paymentMethod].length}
-                          value={paymentDestination}
-                          onChange={(event) => {
-                            setPaymentDestination(event.target.value)
-                            setDestinationTouched(true)
-                          }}
-                          onBlur={() => setDestinationTouched(true)}
-                          required
-                          aria-invalid={Boolean((attempted || destinationTouched) && destinationError)}
-                          aria-describedby={
-                            (attempted || destinationTouched) && destinationError
-                              ? 'destino-pago-error'
-                              : undefined
-                          }
-                        />
-                        {(attempted || destinationTouched) && destinationError && (
-                          <span id="destino-pago-error" className="checkout-field-error" role="alert">
-                            {destinationError}
-                          </span>
-                        )}
-                      </label>
-                    </>
-                  ) : (
-                    <p>
-                      Teléfono de contacto para la referencia: <strong>{form.telefono || 'Ingresa tu número arriba'}</strong>
-                    </p>
-                  )}
-                  <p>
-                    Total a pagar: <strong>{money(subtotal)}</strong>
-                  </p>
-                  <label className="checkout-field" htmlFor="monto-confirmado">
-                    Ingresa el monto exacto (COP)
-                    <input
-                      id="monto-confirmado"
-                      type="number"
-                      inputMode="numeric"
-                      min="0"
-                      step="1"
-                      value={confirmedAmount}
-                      onChange={(event) => {
-                        setConfirmedAmount(event.target.value)
-                        setAmountTouched(true)
-                      }}
-                      onBlur={() => setAmountTouched(true)}
-                      required
-                      aria-invalid={Boolean((attempted || amountTouched) && amountError)}
-                      aria-describedby={
-                        (attempted || amountTouched) && amountError ? 'monto-confirmado-error' : undefined
-                      }
-                    />
-                    {(attempted || amountTouched) && amountError && (
-                      <span id="monto-confirmado-error" className="checkout-field-error" role="alert">
-                        {amountError}
-                      </span>
-                    )}
-                  </label>
+            returnOrderId && busy ? (
+              <div className="checkout-card" role="status">Verificando el estado del pago con Mercado Pago...</div>
+            ) : (
+              <form className="checkout-card" onSubmit={confirmPurchase} noValidate>
+                <h2>Datos del cliente</h2>
+                {renderField('nombre_cliente', 'Nombre completo', { maxLength: 120 })}
+                {renderField('correo_cliente', 'Correo electrónico', { type: 'email', maxLength: 100 })}
+                {renderField('telefono', 'Número de contacto', {
+                  type: 'tel',
+                  pattern: '[0-9+(). -]{7,30}',
+                  title: 'Ingresa un teléfono válido de 7 a 15 dígitos.',
+                  maxLength: 30,
+                })}
+                {renderField('direccion', 'Dirección de entrega', { maxLength: 200 })}
+                <div className="checkout-fields">
+                  {renderField('ciudad', 'Ciudad', { maxLength: 80 })}
+                  {renderField('departamento', 'Departamento', { maxLength: 80 })}
                 </div>
-              )}
 
-              {items.length === 0 ? (
-                <p className="empty-state">Tu carrito está vacío. Agrega productos antes de finalizar la compra.</p>
-              ) : (
-                <button type="submit" className="btn btn-primary" disabled={busy}>
-                  {busy
-                    ? DIGITAL_PAYMENT_METHODS.includes(paymentMethod)
-                      ? 'Procesando pago...'
-                      : 'Generando referencia...'
-                    : DIGITAL_PAYMENT_METHODS.includes(paymentMethod)
-                      ? 'Pagar ahora'
-                      : ['Efecty', 'Gana'].includes(paymentMethod)
-                        ? 'Generar referencia'
-                        : 'Confirmar compra'}
-                </button>
-              )}
-            </form>
+                <div className="payment-instructions">
+                  <h3>Pago seguro con Mercado Pago</h3>
+                  <p>
+                    Al continuar, abrirás el checkout de Mercado Pago para elegir un medio de pago
+                    disponible y completar la transacción.
+                  </p>
+                  <p>Total a pagar: <strong>{money(subtotal)}</strong></p>
+                </div>
+
+                {items.length === 0 ? (
+                  <p className="empty-state">Tu carrito está vacío. Agrega productos antes de finalizar la compra.</p>
+                ) : (
+                  <button type="submit" className="btn btn-primary" disabled={busy}>
+                    {busy ? 'Conectando con Mercado Pago...' : 'Continuar a Mercado Pago'}
+                  </button>
+                )}
+              </form>
+            )
           ) : (
             <section className="checkout-card purchase-receipt" aria-labelledby="receipt-title">
               <h2 id="receipt-title">Detalle del pedido #{result.id}</h2>
@@ -424,18 +296,10 @@ export default function Checkout({ currentUser, items, onBack, onPurchaseComplet
               <p><strong>Contacto:</strong> {result.telefono}</p>
               <p><strong>Entrega:</strong> {result.direccion}, {result.ciudad}, {result.departamento}</p>
               <p><strong>Método de pago:</strong> {result.metodo_pago}</p>
-              {DIGITAL_PAYMENT_METHODS.includes(result.metodo_pago) && (
-                <p>
-                  <strong>Destino seleccionado:</strong> {PAYMENT_DESTINATIONS[result.metodo_pago]}
-                </p>
-              )}
               <p><strong>Total de la compra:</strong> {money(result.total)}</p>
               <p><strong>Estado del pedido:</strong> {result.estado}</p>
-              <p><strong>Estado del pago:</strong> {result.estado_pago.replace(' (simulado)', '')}</p>
+              <p><strong>Estado del pago:</strong> {result.estado_pago}</p>
               <p><strong>Fecha:</strong> {result.fecha}</p>
-              {result.estado_pago === 'Rechazado (simulado)' && (
-                <button type="button" className="btn btn-primary" onClick={retry}>Intentar nuevamente</button>
-              )}
             </section>
           )}
 

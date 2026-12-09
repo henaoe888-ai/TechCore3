@@ -346,34 +346,28 @@ export default function AdminPanel({ currentUser, products, setProducts, orders,
     }
   }
 
-  const confirmSimulatedCashPayment = async (orderId) => {
-    try {
-      const data = await api(`/pedidos/${orderId}/pago`, {
-        method: 'PATCH',
-        user: currentUser,
-        body: { estado_pago: 'Confirmado (simulado)' },
-      })
-      const updated = toOrder(data)
-      setOrders((previous) => previous.map((order) => order.id === orderId ? updated : order))
-      notify('Pago marcado como confirmado en la simulación. No se recibió dinero real.')
-    } catch (error) {
-      setProductError(error.message)
-    }
-  }
-
   const handleDeleteOrder = (order) => {
     if (!isAdmin) return
+    const mercadoPagoPending = order.paymentMethod === 'Mercado Pago' && order.paymentStatus === 'Pendiente'
     confirmModal.ask({
-      title: 'Eliminar pedido',
+      title: mercadoPagoPending ? 'Cancelar pago de Mercado Pago' : 'Eliminar pedido',
       detail: `${orderCode(order)} · ${buyerOf(order).name}`,
-      message: 'El pedido se eliminará de la lista y esta acción no se puede deshacer.',
+      message: mercadoPagoPending
+        ? 'Se solicitará a Mercado Pago cancelar el pago. Si ya está en proceso, no se podrá cancelar y el pedido permanecerá.'
+        : 'El pedido se eliminará de la lista y esta acción no se puede deshacer.',
       onConfirm: async () => {
         try {
-        await api(`/pedidos/${order.id}`, { method: 'DELETE', user: currentUser })
-        setOrders((prev) => prev.filter((o) => o.id !== order.id))
-        notify('Pedido eliminado.')
+          const data = await api(`/pedidos/${order.id}`, { method: 'DELETE', user: currentUser })
+          if (data.pedido) {
+            const updated = toOrder(data.pedido)
+            setOrders((prev) => prev.map((item) => item.id === order.id ? updated : item))
+            notify('El pedido de Mercado Pago se conserva en el historial.')
+          } else {
+            setOrders((prev) => prev.filter((item) => item.id !== order.id))
+            notify('Pedido eliminado.')
+          }
         } catch (error) {
-        setProductError(error.message)
+          setProductError(error.message)
         }
       },
     })
@@ -686,21 +680,31 @@ export default function AdminPanel({ currentUser, products, setProducts, orders,
                           <button type="button" className="btn" onClick={() => setDetailOrder(o.id)}>
                             Ver detalle
                           </button>
-                          {['Efecty', 'Gana'].includes(o.paymentMethod) && o.paymentStatus === 'Pendiente' && (
-                            <button
-                              type="button"
-                              className="btn btn-primary"
-                              onClick={() => confirmSimulatedCashPayment(o.id)}
-                            >
-                              Confirmar pago (simulado)
-                            </button>
-                          )}
                           {isAdmin ? (
-                            <button type="button" className="btn btn-danger" onClick={() => handleDeleteOrder(o)}>
-                              Eliminar
-                            </button>
+                            o.paymentMethod === 'Mercado Pago' ? (
+                              o.paymentStatus === 'Pendiente' && (
+                                <button
+                                  type="button"
+                                  className="btn btn-danger"
+                                  onClick={() => handleDeleteOrder(o)}
+                                >
+                                  Cancelar pago
+                                </button>
+                              )
+                            ) : (
+                              <button type="button" className="btn btn-danger" onClick={() => handleDeleteOrder(o)}>
+                                Eliminar
+                              </button>
+                            )
                           ) : (
-                            ORDER_STATUSES.map((s) => (
+                            ORDER_STATUSES
+                              .filter((status) => !(
+                                status === 'Cancelado'
+                                && o.paymentMethod === 'Mercado Pago'
+                                && ['Pendiente', 'Aprobado', 'Aprobado - revisar inventario', 'Reembolso parcial']
+                                  .includes(o.paymentStatus)
+                              ))
+                              .map((s) => (
                               <button
                                 key={s}
                                 type="button"
@@ -709,7 +713,7 @@ export default function AdminPanel({ currentUser, products, setProducts, orders,
                               >
                                 {s}
                               </button>
-                            ))
+                              ))
                           )}
                         </div>
                       </td>

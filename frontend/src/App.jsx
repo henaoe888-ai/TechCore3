@@ -31,10 +31,13 @@ function getSavedUser() {
 function App() {
   const [currentPage, setCurrentPage] = useState(
     () => {
-      const hasResetToken = new URLSearchParams(window.location.search).has('token')
+      const params = new URLSearchParams(window.location.search)
+      const hasResetToken = params.has('token')
       const isRecoverPath = window.location.pathname.replace(/\/+$/, '').endsWith('/recuperar-contrasena')
       if (hasResetToken || isRecoverPath) return 'login'
-      return getSavedUser()?.role === 'Cliente' ? 'cliente' : 'inicio'
+      const savedUser = getSavedUser()
+      if (params.has('pedido_id') && savedUser?.role === 'Cliente') return 'checkout'
+      return savedUser?.role === 'Cliente' ? 'cliente' : 'inicio'
     }
   )
 
@@ -122,7 +125,9 @@ function App() {
   const handleLoginSuccess = (user) => {
     setNotice('')
     setCurrentUser(user)
-    if (user.role === 'Administrador' || user.role === 'Empleado') {
+    if (user.role === 'Cliente' && new URLSearchParams(window.location.search).has('pedido_id')) {
+      setCurrentPage('checkout')
+    } else if (user.role === 'Administrador' || user.role === 'Empleado') {
       setCurrentPage('admin')
     } else {
       setCurrentPage('cliente')
@@ -223,8 +228,13 @@ function App() {
 
   const handleCancelOrder = async (id) => {
     try {
-      await api(`/pedidos/${id}`, { method: 'DELETE', user: currentUser })
-      setOrders((previous) => previous.filter((order) => order.id !== id))
+      const data = await api(`/pedidos/${id}`, { method: 'DELETE', user: currentUser })
+      if (data.pedido) {
+        const updated = toOrder(data.pedido)
+        setOrders((previous) => [updated, ...previous.filter((order) => order.id !== id)])
+      } else {
+        setOrders((previous) => previous.filter((order) => order.id !== id))
+      }
       return true
     } catch (error) {
       setNotice(error.message)
@@ -235,7 +245,7 @@ function App() {
   const handlePurchaseComplete = useCallback(async (order) => {
     const mappedOrder = toOrder(order)
     setOrders((previous) => [mappedOrder, ...previous.filter((item) => item.id !== mappedOrder.id)])
-    if (order.estado_pago !== 'Rechazado (simulado)') {
+    if (order.estado_pago === 'Aprobado') {
       cartRef.current = []
       setCart([])
     }

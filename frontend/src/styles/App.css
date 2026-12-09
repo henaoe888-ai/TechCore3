@@ -1159,10 +1159,6 @@ textarea {
     grid-template-columns: 1fr;
   }
 
-  .payment-method-grid {
-    grid-template-columns: 1fr;
-  }
-
   .checkout-card {
     padding: 18px;
   }
@@ -1284,90 +1280,6 @@ textarea {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
-}
-
-.payment-methods-title {
-  margin-top: 20px !important;
-}
-
-.payment-method-group {
-  margin: 0 0 16px;
-  padding: 0;
-  border: 0;
-}
-
-.payment-method-group legend {
-  margin-bottom: 8px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-h);
-}
-
-.payment-method-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-}
-
-.payment-method-card {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-  padding: 12px;
-  text-align: left;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: #fff;
-  color: var(--text-h);
-}
-
-.payment-method-card.selected {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.14);
-  background: var(--accent-light);
-}
-
-.payment-method-brand {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: 0 0 110px;
-  width: 110px;
-  height: 40px;
-  max-width: 40%;
-}
-
-.payment-method-logo {
-  display: block;
-  max-width: 100%;
-  max-height: 40px;
-  width: auto;
-  height: auto;
-}
-
-.payment-method-brand-gana {
-  padding: 4px 6px;
-  border-radius: 4px;
-  background: #44256d;
-}
-
-.payment-method-copy {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-}
-
-.payment-method-copy small {
-  color: var(--text);
-  font-size: 11px;
-  line-height: 1.35;
-}
-
-.payment-method-check {
-  margin-left: auto;
-  color: var(--accent);
-  font-weight: 700;
 }
 
 .payment-instructions {

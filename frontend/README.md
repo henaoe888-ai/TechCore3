@@ -14,7 +14,7 @@ Aplicación React + Vite con API FastAPI para catálogo, cuentas, pedidos y asis
 1. Copia `backend/.env.example` a `backend/.env`.
 2. Completa `DATABASE_URL` y configura `GEMINI_API_KEY` con tu clave de Google AI Studio. `GEMINI_MODEL` permite seleccionar el modelo; por defecto se utiliza `gemini-2.5-flash`.
 3. Completa los códigos de administrador y empleado y, si utilizas recuperación de contraseña por correo, los datos SMTP.
-4. Define `FRONTEND_URL` como la URL pública del frontend y `CORS_ORIGINS` como el origen permitido por la API.
+4. Define `FRONTEND_URL` como la URL del frontend y `CORS_ORIGINS` como los orígenes permitidos por la API, separados por comas.
 5. Crea `frontend/.env.local` con:
    ```dotenv
    VITE_API_URL=http://127.0.0.1:8000
@@ -61,13 +61,31 @@ El asistente utiliza la API de Gemini desde el backend mediante generateContent.
 
 El frontend organiza las preguntas en una cola para enviarlas de una en una, en el orden en que se escribieron. Mantiene visible la pregunta si ocurre un error y permite seguir escribiendo mientras llega una respuesta. Los tiempos de espera y los errores de autenticación, cuota o conexión muestran mensajes entendibles.
 
-## Checkout simulado
+## Checkout Pro de Mercado Pago
 
-El checkout ofrece Nequi y Bancolombia como simulaciones de billetera/transferencia, y Efecty y Gana como referencias para pago en efectivo. No usa pasarelas ni APIs bancarias y nunca recibe dinero. Con cualquiera de los cuatro métodos, el cliente ingresa su teléfono de contacto y el monto exacto; el frontend y el backend comparan ese monto con el total calculado desde la base de datos. Para Nequi y Bancolombia, también se debe ingresar exactamente el destino mostrado. Esto solo valida los datos escritos, no verifica una transferencia. Nequi y Bancolombia muestran un resultado aprobado o rechazado simulado; Efecty y Gana registran el pedido como pendiente de pago.
+El checkout crea una order en la API de Mercado Pago y redirige al comprador al entorno seguro de Checkout Pro. El backend calcula precios y totales desde la base de datos, reserva el inventario mientras el pago está pendiente y solo marca el pedido como aprobado al verificar la order con Mercado Pago. Las notificaciones Webhook se validan con la firma secreta; una redirección del navegador por sí sola nunca confirma el pago.
 
-Los logos se sirven desde archivos locales y proceden de los sitios oficiales de [Nequi](https://cdn.prod.website-files.com/6317a229ebf7723658463b4b/6aee37905ce6b499314be3af_Nequi%20logo%201.svg), [Bancolombia](https://www.bancolombia.com/wcm/connect/a67af2d6-c768-4f4f-a33b-fd58074f7ce9/logo-bancolombia-black.svg?MOD=AJPERES), [Efecty](https://www.efecty.com.co/WebApi/uploads/images/logo-efecty.svg) y [Gana](https://www.gana.com.co/assets/assets/images/LogoGanaweb.svg).
+No se requiere una Public Key ni un SDK en el frontend para este flujo. Configura únicamente estas variables **en el backend**:
 
-Los valores y existencias del pedido se calculan con los datos del backend. Los pedidos aprobados y los pendientes en efectivo descuentan existencias; cancelar o eliminar un pedido reservado las restituye. Al migrar una base de datos existente, las existencias de productos se inicializan en cero: ingresa las cantidades reales desde el panel de administración antes de probar una compra.
+- `MERCADOPAGO_ACCESS_TOKEN`: token de acceso privado de la aplicación de Mercado Pago. Para pruebas usa el token de prueba y compradores de prueba.
+- `MERCADOPAGO_WEBHOOK_SECRET`: firma secreta que Mercado Pago genera al configurar Webhooks.
+- `FRONTEND_URL`: URL pública de la tienda; se usa para los retornos de Checkout Pro y recuperación de contraseña.
+
+Para desarrollo local, copia `backend/.env.example` como `backend/.env`, agrega un Access Token de prueba y el secreto del Webhook, y reinicia Uvicorn. La Public Key que entrega Mercado Pago no se usa en este flujo.
+
+En Mercado Pago, registra como URL Webhook:
+
+```text
+https://techcore-backend-dg22.onrender.com/webhooks/mercadopago
+```
+
+Activa el evento **Order (Mercado Pago)**. Copia la firma secreta generada a `MERCADOPAGO_WEBHOOK_SECRET`. El endpoint consulta la order en Mercado Pago y verifica su referencia, moneda y total antes de actualizar el pedido. Las orders caducan al cabo de 24 horas; configura la notificación para que se libere el inventario cuando una order se cancele o venza.
+
+En Render configura las variables del backend `MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_WEBHOOK_SECRET`, `FRONTEND_URL=https://techcore-frontend.onrender.com` y `CORS_ORIGINS=https://techcore-frontend.onrender.com`. Guarda el token y la firma como secretos del backend; **nunca** los agregues al frontend ni a variables `VITE_`.
+
+Prueba primero en modo de prueba de Mercado Pago. Para cobrar de verdad, completa la habilitación de producción en Mercado Pago y reemplaza el token de prueba y la firma de Webhooks por los de producción. El backend no permite iniciar checkout si faltan el token o la firma.
+
+Los valores y existencias del pedido se calculan en el backend. Al migrar una base de datos existente, las existencias de productos se inicializan en cero: ingresa las cantidades reales desde el panel de administración antes de probar una compra.
 
 ## Validación
 

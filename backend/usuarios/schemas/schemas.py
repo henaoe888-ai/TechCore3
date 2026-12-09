@@ -95,9 +95,6 @@ class PedidoIn(BaseModel):
 
 
 class CheckoutIn(BaseModel):
-    metodo_pago: Literal["Nequi", "Bancolombia", "Efecty", "Gana"]
-    monto_confirmado: int | None = Field(default=None, ge=0)
-    destino_pago: str | None = Field(default=None, min_length=1, max_length=20)
     nombre_cliente: str = Field(min_length=2, max_length=120)
     correo_cliente: EmailStr
     telefono: str = Field(min_length=7, max_length=30)
@@ -123,8 +120,9 @@ class CheckoutIn(BaseModel):
         return value
 
 
-class ConfirmarPagoIn(BaseModel):
-    estado_pago: Literal["Confirmado (simulado)"]
+class MercadoPagoCheckoutOut(BaseModel):
+    pedido_id: int
+    checkout_url: str
 
 class ChatMessageIn(BaseModel):
     role: Literal["user", "assistant"]

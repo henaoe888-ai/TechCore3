@@ -113,7 +113,9 @@ export default function ClientPanel({
     confirmModal.ask({
       title: 'Cancelar pedido',
       detail: `Pedido ${orderCode(o)}`,
-      message: 'El pedido se eliminará de tu lista y esta acción no se puede deshacer.',
+      message: o.paymentMethod === 'Mercado Pago'
+        ? 'Se solicitará a Mercado Pago cancelar el pago. Si ya está en proceso, no se podrá cancelar.'
+        : 'El pedido se eliminará de tu lista y esta acción no se puede deshacer.',
       confirmLabel: 'Sí, cancelar pedido',
       cancelLabel: 'Volver',
       onConfirm: async () => {
@@ -328,7 +330,8 @@ export default function ClientPanel({
                           <button type="button" className="btn" onClick={() => setDetailOrder(o.id)}>
                             Ver detalle
                           </button>
-                          {['Realizado', 'Pendiente'].includes(o.status) && (
+                          {['Realizado', 'Pendiente'].includes(o.status)
+                            && (o.paymentMethod !== 'Mercado Pago' || o.paymentStatus === 'Pendiente') && (
                             <button type="button" className="btn btn-danger" onClick={() => handleCancel(o)}>
                               Cancelar
                             </button>
@@ -489,7 +492,8 @@ export default function ClientPanel({
                 <span>Total</span>
                 <strong>{money(orderTotal(orderDetail))}</strong>
               </div>
-              {['Realizado', 'Pendiente'].includes(orderDetail.status) && (
+              {['Realizado', 'Pendiente'].includes(orderDetail.status)
+                && (orderDetail.paymentMethod !== 'Mercado Pago' || orderDetail.paymentStatus === 'Pendiente') && (
                 <button
                   type="button"
                   className="btn btn-danger"
