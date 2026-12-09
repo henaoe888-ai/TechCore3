@@ -27,11 +27,13 @@ La API key de Gemini debe permanecer únicamente en el backend. No la agregues a
 
 Configura estas variables en los servicios correspondientes:
 
-- Frontend: `VITE_API_URL=https://techcore-backend-dg22.onrender.com`
+- Frontend: `VITE_API_URL=https://techcore-backend-1w1a.onrender.com`
 - Backend: `CORS_ORIGINS=https://techcore-frontend.onrender.com`
 - Backend: `FRONTEND_URL=https://techcore-frontend.onrender.com`
 
 `VITE_API_URL` se incorpora al frontend durante el build, así que vuelve a desplegar el frontend después de cambiarla. El backend debe tener también configurada su base de datos y las demás variables requeridas.
+
+Para el servicio backend en Render, usa `backend` como Root Directory, `pip install -r requirements.txt` como Build Command y `uvicorn main:app --host 0.0.0.0 --port $PORT` como Start Command. Después de actualizar el código, despliega el commit más reciente del branch conectado.
 
 ## Ejecución local
 
@@ -76,7 +78,7 @@ Para desarrollo local, copia `backend/.env.example` como `backend/.env`, agrega 
 En Mercado Pago, registra como URL Webhook:
 
 ```text
-https://techcore-backend-dg22.onrender.com/webhooks/mercadopago
+https://techcore-backend-1w1a.onrender.com/webhooks/mercadopago
 ```
 
 Activa el evento **Order (Mercado Pago)**. Copia la firma secreta generada a `MERCADOPAGO_WEBHOOK_SECRET`. El endpoint consulta la order en Mercado Pago y verifica su referencia, moneda y total antes de actualizar el pedido. Las orders caducan al cabo de 24 horas; configura la notificación para que se libere el inventario cuando una order se cancele o venza.

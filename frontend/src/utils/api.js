@@ -1,6 +1,6 @@
 const DEFAULT_API_URL = import.meta.env.DEV
   ? 'http://127.0.0.1:8000'
-  : 'https://techcore-backend-dg22.onrender.com'
+  : 'https://techcore-backend-1w1a.onrender.com'
 
 export const API_URL = (import.meta.env.VITE_API_URL || DEFAULT_API_URL).replace(/\/+$/, '')
 
