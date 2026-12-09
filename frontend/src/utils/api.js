@@ -1,4 +1,8 @@
-export const API_URL = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
+const DEFAULT_API_URL = import.meta.env.DEV
+  ? 'http://127.0.0.1:8000'
+  : 'https://techcore-backend-dg22.onrender.com'
+
+export const API_URL = (import.meta.env.VITE_API_URL || DEFAULT_API_URL).replace(/\/+$/, '')
 
 export class ApiError extends Error {
   constructor(status, message) {
@@ -65,7 +69,7 @@ export async function api(path, { method = 'GET', body, user, signal } = {}) {
       signal,
     })
   } catch {
-    throw new ApiError(0, 'No se pudo conectar con la API. Verifica que esté encendida (uvicorn main:app --reload).')
+    throw new ApiError(0, 'No se pudo conectar con la API. Revisa la URL del backend, que el servicio esté disponible y que CORS permita este frontend.')
   }
 
   let data = null

@@ -23,6 +23,16 @@ Aplicación React + Vite con API FastAPI para catálogo, cuentas, pedidos y asis
 
 La API key de Gemini debe permanecer únicamente en el backend. No la agregues a variables que comiencen con `VITE_` ni la escribas en el código del frontend.
 
+## Despliegue en Render
+
+Configura estas variables en los servicios correspondientes:
+
+- Frontend: `VITE_API_URL=https://techcore-backend-dg22.onrender.com`
+- Backend: `CORS_ORIGINS=https://techcore-frontend.onrender.com`
+- Backend: `FRONTEND_URL=https://techcore-frontend.onrender.com`
+
+`VITE_API_URL` se incorpora al frontend durante el build, así que vuelve a desplegar el frontend después de cambiarla. El backend debe tener también configurada su base de datos y las demás variables requeridas.
+
 ## Ejecución local
 
 En una terminal:

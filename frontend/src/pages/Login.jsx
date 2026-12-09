@@ -66,7 +66,7 @@ export default function Login({ notice, onLoginSuccess }) {
         token: data.token,
       })
     } catch {
-      setErrorMsg('No se pudo conectar con la API. Verifica que esté encendida (uvicorn main:app --reload).')
+      setErrorMsg('No se pudo conectar con la API. Revisa la URL del backend, que el servicio esté disponible y que CORS permita este frontend.')
     } finally {
       setLoading(false)
     }

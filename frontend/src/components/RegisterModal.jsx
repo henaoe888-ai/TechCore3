@@ -101,7 +101,7 @@ export default function RegisterModal({ isOpen, onClose, onRegisterSuccess }) {
       })
       onClose()
     } catch {
-      setServerError('No se pudo conectar con la API. Verifica que esté encendida (uvicorn main:app --reload).')
+      setServerError('No se pudo conectar con la API. Revisa la URL del backend, que el servicio esté disponible y que CORS permita este frontend.')
     } finally {
       setSaving(false)
     }

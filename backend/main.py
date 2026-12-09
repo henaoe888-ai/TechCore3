@@ -195,9 +195,14 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="API TechCore", lifespan=lifespan)
 
+cors_origins = {
+    "https://techcore-frontend.onrender.com",
+    *(origin.strip() for origin in os.getenv("CORS_ORIGINS", "").split(",") if origin.strip()),
+}
+
 app.add_middleware(  
     CORSMiddleware,
-    allow_origins=[origin.strip() for origin in os.getenv("CORS_ORIGINS", "").split(",") if origin.strip()],
+    allow_origins=sorted(cors_origins),
     allow_origin_regex=r"http://(localhost|127\.0\.0\.1)(:\d+)?",
     allow_methods=["*"],
     allow_headers=["*"],
