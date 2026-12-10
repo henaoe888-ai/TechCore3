@@ -131,25 +131,27 @@ function App() {
     if (!currentUser) return undefined
 
     let active = true
-    api('/pedidos', { user: currentUser })
-      .then((data) => {
-        if (active) setOrders(data.map(toOrder))
-      })
-      .catch((err) => {
-        if (active) setNotice(err.message)
-      })
+    const refreshOrders = async () => {
+      const data = await api('/pedidos', { user: currentUser })
+      if (active) setOrders(data.map(toOrder))
+    }
 
     const checkSession = async () => {
       try {
         await api('/sesion', { user: currentUser })
+        await refreshOrders()
       } catch (err) {
-        if (active && err.status === 401) {
-          setNotice(err.message)
-          setCurrentUser(null)
-          cartRef.current = []
-          setCart([])
-          setCartOpen(false)
-          setCurrentPage('login')
+        if (active) {
+          if (err.status === 401) {
+            setNotice(err.message)
+            setCurrentUser(null)
+            cartRef.current = []
+            setCart([])
+            setCartOpen(false)
+            setCurrentPage('login')
+          } else {
+            setNotice(err.message)
+          }
         }
       }
     }

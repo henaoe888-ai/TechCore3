@@ -65,6 +65,8 @@ El frontend organiza las preguntas en una cola para enviarlas de una en una, en 
 
 La sección actual, la pestaña de los paneles y el carrito de cliente se conservan al recargar la misma pestaña del navegador. La sesión y el carrito no se trasladan a otras pestañas ni se conservan al cerrar la pestaña.
 
+La lista de pedidos se actualiza al volver a la pestaña y cada 10 segundos mientras la sesión esté activa, así los pedidos eliminados por el administrador también desaparecen del panel del cliente.
+
 ## Checkout Pro de Mercado Pago
 
 El checkout crea una order en la API de Mercado Pago y redirige al comprador al entorno seguro de Checkout Pro. El backend calcula precios y totales desde la base de datos, reserva el inventario mientras el pago está pendiente y solo marca el pedido como aprobado al verificar la order con Mercado Pago. Las notificaciones Webhook se validan con la firma secreta; una redirección del navegador por sí sola nunca confirma el pago.
