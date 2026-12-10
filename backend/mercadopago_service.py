@@ -18,11 +18,29 @@ class MercadoPagoError(Exception):
         self.status_code = status_code
 
 
-def _request(method: str, path: str, payload: dict | None = None, idempotency_key: str | None = None) -> dict:
+def get_access_token() -> str:
     access_token = os.getenv("MERCADOPAGO_ACCESS_TOKEN", "").strip()
     if not access_token:
         raise MercadoPagoError(503, "Mercado Pago no está configurado. Agrega MERCADOPAGO_ACCESS_TOKEN al backend.")
 
+    environment = os.getenv("MERCADOPAGO_ENVIRONMENT", "").strip().lower()
+    expected_prefixes = {"test": "TEST-", "production": "APP_USR-"}
+    if environment not in expected_prefixes:
+        raise MercadoPagoError(
+            503,
+            "Configura MERCADOPAGO_ENVIRONMENT como 'test' o 'production' en el backend.",
+        )
+    if not access_token.startswith(expected_prefixes[environment]):
+        raise MercadoPagoError(
+            503,
+            f"MERCADOPAGO_ACCESS_TOKEN no coincide con el entorno '{environment}'. "
+            "Usa el token del mismo entorno seleccionado.",
+        )
+    return access_token
+
+
+def _request(method: str, path: str, payload: dict | None = None, idempotency_key: str | None = None) -> dict:
+    access_token = get_access_token()
     headers = {"Authorization": f"Bearer {access_token}", "Content-Type": "application/json"}
     if idempotency_key:
         headers["X-Idempotency-Key"] = idempotency_key

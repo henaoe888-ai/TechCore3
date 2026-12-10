@@ -70,10 +70,13 @@ El checkout crea una order en la API de Mercado Pago y redirige al comprador al 
 No se requiere una Public Key ni un SDK en el frontend para este flujo. Configura únicamente estas variables **en el backend**:
 
 - `MERCADOPAGO_ACCESS_TOKEN`: token de acceso privado de la aplicación de Mercado Pago. Para pruebas usa el token de prueba y compradores de prueba.
+- `MERCADOPAGO_ENVIRONMENT`: obligatorio; usa `test` con un token que empiece por `TEST-`, o `production` con un token que empiece por `APP_USR-`. La API rechaza el checkout si no coinciden.
 - `MERCADOPAGO_WEBHOOK_SECRET`: firma secreta que Mercado Pago genera al configurar Webhooks.
 - `FRONTEND_URL`: URL pública de la tienda; se usa para los retornos de Checkout Pro y recuperación de contraseña.
 
-Para desarrollo local, copia `backend/.env.example` como `backend/.env`, agrega un Access Token de prueba y el secreto del Webhook, y reinicia Uvicorn. La Public Key que entrega Mercado Pago no se usa en este flujo.
+Para desarrollo local, configura `MERCADOPAGO_ENVIRONMENT=test`, agrega un Access Token de prueba (`TEST-...`) y el secreto del Webhook de esa misma aplicación de prueba, y reinicia Uvicorn. Para producción, configura `MERCADOPAGO_ENVIRONMENT=production` junto con sus credenciales de producción. No mezcles el token ni el secreto de Webhook de un entorno con el otro. La Public Key que entrega Mercado Pago no se usa en este flujo.
+
+Para comprobar pagos de prueba, inicia sesión en Checkout Pro con un comprador de prueba creado en Mercado Pago y usa una tarjeta de prueba habilitada para Colombia. No uses una cuenta compradora real ni una tarjeta real: Mercado Pago determina la aprobación de las tarjetas de prueba y no es posible forzar desde la tienda que apruebe cada intento.
 
 En Mercado Pago, registra como URL Webhook:
 
@@ -83,7 +86,7 @@ https://techcore-backend-1w1a.onrender.com/webhooks/mercadopago
 
 Activa el evento **Order (Mercado Pago)**. Copia la firma secreta generada a `MERCADOPAGO_WEBHOOK_SECRET`. El endpoint consulta la order en Mercado Pago y verifica su referencia, moneda y total antes de actualizar el pedido. Las orders caducan al cabo de 24 horas; configura la notificación para que se libere el inventario cuando una order se cancele o venza.
 
-En Render configura las variables del backend `MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_WEBHOOK_SECRET`, `FRONTEND_URL=https://techcore-frontend.onrender.com` y `CORS_ORIGINS=https://techcore-frontend.onrender.com`. Guarda el token y la firma como secretos del backend; **nunca** los agregues al frontend ni a variables `VITE_`.
+En Render configura las variables del backend `MERCADOPAGO_ENVIRONMENT`, `MERCADOPAGO_ACCESS_TOKEN`, `MERCADOPAGO_WEBHOOK_SECRET`, `FRONTEND_URL=https://techcore-frontend.onrender.com` y `CORS_ORIGINS=https://techcore-frontend.onrender.com`. Para aceptar tarjetas de prueba, establece `MERCADOPAGO_ENVIRONMENT=test` y usa el token de prueba y el secreto Webhook correspondiente; luego guarda y espera el despliegue. Guarda el token y la firma como secretos del backend; **nunca** los agregues al frontend ni a variables `VITE_`.
 
 Prueba primero en modo de prueba de Mercado Pago. Para cobrar de verdad, completa la habilitación de producción en Mercado Pago y reemplaza el token de prueba y la firma de Webhooks por los de producción. El backend no permite iniciar checkout si faltan el token o la firma.
 

@@ -33,6 +33,7 @@ from mercadopago_service import (
     MercadoPagoError,
     cancel_order as cancelar_order_mercadopago,
     create_checkout_order,
+    get_access_token as obtener_access_token_mercadopago,
     get_order as obtener_order_mercadopago,
     verify_webhook_signature,
 )
@@ -701,11 +702,13 @@ def crear_pedido_mercadopago(data: CheckoutIn, db: Session = Depends(get_db),
                              cliente: Persona = Depends(usuario_autenticado)):
     if cliente.rol != "Cliente":
         raise HTTPException(status_code=403, detail="Solo los clientes pueden realizar pedidos")
-    if not os.getenv("MERCADOPAGO_ACCESS_TOKEN", "").strip():
+    try:
+        obtener_access_token_mercadopago()
+    except MercadoPagoError as error:
         raise HTTPException(
-            status_code=503,
-            detail="El pago está deshabilitado. Configura MERCADOPAGO_ACCESS_TOKEN en el backend.",
-        )
+            status_code=error.status_code,
+            detail=str(error),
+        ) from error
     if not os.getenv("MERCADOPAGO_WEBHOOK_SECRET", "").strip():
         raise HTTPException(
             status_code=503,
@@ -740,7 +743,7 @@ def crear_pedido_mercadopago(data: CheckoutIn, db: Session = Depends(get_db),
         pedido.estado_pago = "Error"
         db.commit()
         raise HTTPException(
-            status_code=503 if error.status_code == 503 else 502,
+            status_code=error.status_code if error.status_code == 503 else 502,
             detail=str(error),
         ) from error
 
