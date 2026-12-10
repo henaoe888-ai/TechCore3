@@ -350,31 +350,17 @@ export default function AdminPanel({ currentUser, products, setProducts, orders,
   const handleDeleteOrder = (order) => {
     if (!isAdmin) return
     const mercadoPagoPending = order.paymentMethod === 'Mercado Pago' && order.paymentStatus === 'Pendiente'
-    const orderPending = order.status === 'Pendiente' || order.paymentStatus === 'Pendiente'
-    const alreadyCanceled = order.status === 'Cancelado'
     confirmModal.ask({
-      title: mercadoPagoPending
-        ? 'Cancelar pago de Mercado Pago'
-        : alreadyCanceled
-          ? 'Eliminar pedido cancelado'
-          : 'Cancelar pedido',
+      title: 'Eliminar pedido',
       detail: `${orderCode(order)} · ${buyerOf(order).name}`,
       message: mercadoPagoPending
-        ? 'Se solicitará a Mercado Pago cancelar el pago. El pedido se conservará si el pago sigue pendiente o en proceso.'
-        : orderPending
-          ? 'El pedido se marcará como cancelado y se conservará porque aún está pendiente.'
-          : 'El pedido se cancelará y se eliminará de la lista.',
+        ? 'Se intentará cancelar el pago antes de eliminar el pedido. Si Mercado Pago aún lo está procesando, no se podrá eliminar.'
+        : 'El pedido se eliminará permanentemente. Esta acción no se puede deshacer.',
       onConfirm: async () => {
         try {
-          const data = await api(`/pedidos/${order.id}`, { method: 'DELETE', user: currentUser })
-          if (data.pedido) {
-            const updated = toOrder(data.pedido)
-            setOrders((prev) => prev.map((item) => item.id === order.id ? updated : item))
-            notify('Pedido cancelado; se conserva en el historial porque estaba pendiente.')
-          } else {
-            setOrders((prev) => prev.filter((item) => item.id !== order.id))
-            notify('Pedido cancelado y eliminado.')
-          }
+          await api(`/pedidos/${order.id}`, { method: 'DELETE', user: currentUser })
+          setOrders((prev) => prev.filter((item) => item.id !== order.id))
+          notify(`Pedido ${orderCode(order)} eliminado correctamente.`)
         } catch (error) {
           setProductError(error.message)
         }
@@ -696,23 +682,12 @@ export default function AdminPanel({ currentUser, products, setProducts, orders,
                                 .includes(o.paymentStatus)
                             ) && (
                               <button type="button" className="btn btn-danger" onClick={() => handleDeleteOrder(o)}>
-                                {o.paymentMethod === 'Mercado Pago' && o.paymentStatus === 'Pendiente'
-                                  ? 'Cancelar pago'
-                                  : o.status === 'Cancelado'
-                                    ? 'Eliminar pedido'
-                                  : o.status === 'Pendiente' || o.paymentStatus === 'Pendiente'
-                                    ? 'Cancelar'
-                                    : 'Cancelar y eliminar'}
+                                Eliminar
                               </button>
                             )
                           ) : (
                             ORDER_STATUSES
-                              .filter((status) => !(
-                                status === 'Cancelado'
-                                && o.paymentMethod === 'Mercado Pago'
-                                && ['Pendiente', 'Aprobado', 'Aprobado - revisar inventario', 'Reembolso parcial']
-                                  .includes(o.paymentStatus)
-                              ))
+                              .filter((status) => status !== 'Cancelado')
                               .map((s) => (
                               <button
                                 key={s}

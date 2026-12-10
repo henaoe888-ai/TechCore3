@@ -2,8 +2,6 @@ import { useState } from 'react'
 import Logo from '../components/Logo'
 import SearchBox from '../components/SearchBox'
 import FormField from '../components/FormField'
-import ConfirmModal from '../components/ConfirmModal'
-import useConfirmModal from '../hooks/useConfirmModal'
 import useFormValidation from '../hooks/useFormValidation'
 import { matches, onlyLetters, personName, strongPassword } from '../utils/validators'
 import { ORDER_STATUSES } from '../data/mockData'
@@ -38,7 +36,6 @@ export default function ClientPanel({
   onChangeQty,
   onRemove,
   onCheckout,
-  onCancelOrder,
   onUserUpdate,
   onLogout,
   onGoStore,
@@ -50,7 +47,6 @@ export default function ClientPanel({
   const [query, setQuery] = useState('')
   const [cartQuery, setCartQuery] = useState('')
   const [detailOrder, setDetailOrder] = useState(null)
-  const confirmModal = useConfirmModal()
   const profileForm = useFormValidation(
     { nombre: currentUser.nombre, apellido: currentUser.apellido },
     { nombre: personName('tu nombre'), apellido: personName('tu apellido') },
@@ -108,28 +104,6 @@ export default function ClientPanel({
     setTab(id)
     setMenuOpen(false)
     setErrorMsg('')
-  }
-
-  const handleCancel = (o) => {
-    confirmModal.ask({
-      title: 'Cancelar pedido',
-      detail: `Pedido ${orderCode(o)}`,
-      message: o.paymentMethod === 'Mercado Pago'
-        ? 'Se solicitará a Mercado Pago cancelar el pago. Si sigue pendiente o en proceso, el pedido se conservará en tu historial.'
-        : o.status === 'Pendiente' || o.paymentStatus === 'Pendiente'
-          ? 'El pedido se marcará como cancelado y se conservará en tu historial porque aún está pendiente.'
-          : 'El pedido se cancelará y se eliminará de tu lista.',
-      confirmLabel: 'Sí, cancelar pedido',
-      cancelLabel: 'Volver',
-      onConfirm: async () => {
-        const outcome = await onCancelOrder(o.id)
-        if (!outcome) return
-        setDetailOrder(null)
-        notify(outcome.retained
-          ? 'Pedido cancelado exitosamente; se conserva en el historial porque estaba pendiente.'
-          : 'Pedido cancelado exitosamente y eliminado del historial.')
-      },
-    })
   }
 
   const passwordOk = passwordForm.isValid
@@ -335,12 +309,6 @@ export default function ClientPanel({
                           <button type="button" className="btn" onClick={() => setDetailOrder(o.id)}>
                             Ver detalle
                           </button>
-                          {['Realizado', 'Pendiente'].includes(o.status)
-                            && (o.paymentMethod !== 'Mercado Pago' || o.paymentStatus === 'Pendiente') && (
-                            <button type="button" className="btn btn-danger" onClick={() => handleCancel(o)}>
-                              Cancelar
-                            </button>
-                          )}
                         </div>
                       </td>
                     </tr>
@@ -497,28 +465,10 @@ export default function ClientPanel({
                 <span>Total</span>
                 <strong>{money(orderTotal(orderDetail))}</strong>
               </div>
-              {['Realizado', 'Pendiente'].includes(orderDetail.status)
-                && (orderDetail.paymentMethod !== 'Mercado Pago' || orderDetail.paymentStatus === 'Pendiente') && (
-                <button
-                  type="button"
-                  className="btn btn-danger"
-                  style={{ width: '100%', marginTop: '12px' }}
-                  onClick={() => handleCancel(orderDetail)}
-                >
-                  Cancelar pedido
-                </button>
-              )}
             </div>
           </div>
         )}
       </div>
-
-      <ConfirmModal
-        config={confirmModal.config}
-        busy={confirmModal.busy}
-        onCancel={confirmModal.close}
-        onConfirm={confirmModal.confirm}
-      />
     </div>
   )
 }

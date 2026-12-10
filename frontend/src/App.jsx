@@ -269,23 +269,6 @@ function App() {
     }
   }
 
-  const handleCancelOrder = async (id) => {
-    try {
-      const data = await api(`/pedidos/${id}`, { method: 'DELETE', user: currentUser })
-      if (data.pedido) {
-        const updated = toOrder(data.pedido)
-        setOrders((previous) => [updated, ...previous.filter((order) => order.id !== id)])
-        return { retained: true }
-      } else {
-        setOrders((previous) => previous.filter((order) => order.id !== id))
-        return { retained: false }
-      }
-    } catch (error) {
-      setNotice(error.message)
-      return false
-    }
-  }
-
   const handlePurchaseComplete = useCallback(async (order) => {
     const mappedOrder = toOrder(order)
     setOrders((previous) => [mappedOrder, ...previous.filter((item) => item.id !== mappedOrder.id)])
@@ -318,7 +301,6 @@ function App() {
           onChangeQty={handleChangeQty}
           onRemove={handleRemoveFromCart}
           onCheckout={handleGoToCheckout}
-          onCancelOrder={handleCancelOrder}
           onUserUpdate={setCurrentUser}
           onLogout={handleLogout}
           onGoStore={() => setCurrentPage('inicio')}

@@ -94,7 +94,7 @@ Prueba primero en modo de prueba de Mercado Pago. Para cobrar de verdad, complet
 
 Los valores y existencias del pedido se calculan en el backend. Al migrar una base de datos existente, las existencias de productos se inicializan en cero: ingresa las cantidades reales desde el panel de administración antes de probar una compra.
 
-Al cancelar, los pedidos que estaban pendientes se marcan como cancelados y quedan en el historial; solo se eliminan después de confirmar que ya no están pendientes. Los pedidos con pago aprobado no se pueden eliminar sin gestionar primero el reembolso.
+Solo el administrador puede eliminar pedidos; el cliente y el personal no tienen una acción para cancelarlos manualmente. Si un pago de Mercado Pago está pendiente, primero se intenta cancelar en Mercado Pago y el pedido se elimina únicamente cuando el proveedor confirma la cancelación; si sigue procesándose, se conserva. Los pagos aprobados no se pueden eliminar sin gestionar primero el reembolso.
 
 ## Validación
 

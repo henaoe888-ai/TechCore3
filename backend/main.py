@@ -990,14 +990,10 @@ def ver_pedido(pedido_id: int, db: Session = Depends(get_db),
 @app.delete("/pedidos/{pedido_id}")
 def eliminar_pedido(pedido_id: int, db: Session = Depends(get_db),
                     usuario: Persona = Depends(usuario_autenticado)):
-    pedido = buscar(db, Pedido, pedido_id, "Pedido")
-    if usuario.rol == "Cliente":
-        if pedido.cliente_id != usuario.id:
-            raise HTTPException(status_code=403, detail="No tienes permiso para cancelar este pedido")
-    elif usuario.rol != "Administrador":
-        raise HTTPException(status_code=403, detail="No tienes permiso para eliminar pedidos")
+    if usuario.rol != "Administrador":
+        raise HTTPException(status_code=403, detail="Solo el administrador puede eliminar pedidos")
 
-    pedido_estaba_pendiente = pedido.estado == "Pendiente" or pedido.estado_pago == "Pendiente"
+    pedido = buscar(db, Pedido, pedido_id, "Pedido")
     if pedido.metodo_pago == "Mercado Pago":
         estados_pagados = ("Aprobado", "Aprobado - revisar inventario", "Reembolso parcial", "Reembolsado", "Contracargo")
         if pedido.estado_pago in estados_pagados:
@@ -1022,55 +1018,26 @@ def eliminar_pedido(pedido_id: int, db: Session = Depends(get_db),
                 db.commit()
                 raise HTTPException(
                     status_code=409,
-                    detail="Mercado Pago ya está procesando el pago y no permite cancelarlo.",
+                    detail="No se eliminó el pedido porque Mercado Pago aún está procesando el pago.",
                 )
             _actualizar_pedido_mercadopago(db, pedido, mercado_pago_order)
-            db.commit()
-
-    if pedido_estaba_pendiente:
-        _restaurar_stock_pedido(db, pedido)
-        pedido.estado = "Cancelado"
-        db.commit()
-        db.refresh(pedido)
-        return {
-            "message": "Pedido cancelado; se conserva en el historial porque estaba pendiente.",
-            "pedido": PedidoOut.model_validate(pedido).model_dump(mode="json"),
-        }
 
     _restaurar_stock_pedido(db, pedido)
     db.delete(pedido)
     db.commit()
-    return {"message": "Pedido eliminado"}
+    return {"message": f"Pedido #{pedido_id} eliminado correctamente."}
 
 
 @app.patch("/pedidos/{pedido_id}/estado", response_model=PedidoOut)
 def cambiar_estado_pedido(pedido_id: int, data: EstadoPedidoIn, db: Session = Depends(get_db),
     _: Persona = Depends(solo("Administrador", "Empleado"))):
+    if data.estado == "Cancelado":
+        raise HTTPException(
+            status_code=409,
+            detail="Los pedidos no se cancelan desde esta acción. El administrador puede eliminarlos desde el panel.",
+        )
+
     pedido = buscar(db, Pedido, pedido_id, "Pedido")
-    if (
-        pedido.metodo_pago == "Mercado Pago"
-        and pedido.estado_pago == "Pendiente"
-        and data.estado == "Cancelado"
-    ):
-        raise HTTPException(
-            status_code=409,
-            detail="Cancela el pago desde la acción de Mercado Pago para liberar la reserva correctamente.",
-        )
-    if (
-        pedido.metodo_pago == "Mercado Pago"
-        and pedido.estado_pago in (
-            "Aprobado",
-            "Aprobado - revisar inventario",
-            "Reembolso parcial",
-            "Reembolsado",
-            "Contracargo",
-        )
-        and data.estado == "Cancelado"
-    ):
-        raise HTTPException(
-            status_code=409,
-            detail="No se puede cancelar un pedido pagado sin gestionar primero el reembolso en Mercado Pago.",
-        )
     if pedido.estado_pago in (
         "Pendiente",
         "Rechazado",
@@ -1080,14 +1047,11 @@ def cambiar_estado_pedido(pedido_id: int, data: EstadoPedidoIn, db: Session = De
         "Aprobado - revisar inventario",
         "Reembolsado",
         "Contracargo",
-    ) and data.estado not in ("Pendiente", "Cancelado"):
+    ) and data.estado != "Pendiente":
         raise HTTPException(
             status_code=409,
             detail="No se puede procesar el pedido hasta confirmar el pago.",
         )
-    if data.estado == "Cancelado" and pedido.estado != "Cancelado":
-        _restaurar_stock_pedido(db, pedido)
-        pedido.stock_descontado = False
     pedido.estado = data.estado
 
     db.commit()
