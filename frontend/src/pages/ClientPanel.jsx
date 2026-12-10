@@ -9,6 +9,7 @@ import { matches, onlyLetters, personName, strongPassword } from '../utils/valid
 import { ORDER_STATUSES } from '../data/mockData'
 import { api, toUser } from '../utils/api'
 import { matchesQuery } from '../utils/search'
+import { useSessionState } from '../utils/usePersistentState'
 
 const money = (n) => `$${n.toLocaleString('es-CO')}`
 const orderCode = (o) => `#${String(o.id).slice(-6)}`
@@ -42,7 +43,7 @@ export default function ClientPanel({
   onLogout,
   onGoStore,
 }) {
-  const [tab, setTab] = useState('resumen')
+  const [tab, setTab] = useSessionState('techcore:client-tab', 'resumen')
   const [menuOpen, setMenuOpen] = useState(false)
   const [msg, setMsg] = useState('')
   const [errorMsg, setErrorMsg] = useState('')
@@ -114,15 +115,19 @@ export default function ClientPanel({
       title: 'Cancelar pedido',
       detail: `Pedido ${orderCode(o)}`,
       message: o.paymentMethod === 'Mercado Pago'
-        ? 'Se solicitará a Mercado Pago cancelar el pago. Si ya está en proceso, no se podrá cancelar.'
-        : 'El pedido se eliminará de tu lista y esta acción no se puede deshacer.',
+        ? 'Se solicitará a Mercado Pago cancelar el pago. Si sigue pendiente o en proceso, el pedido se conservará en tu historial.'
+        : o.status === 'Pendiente'
+          ? 'El pedido se marcará como cancelado y se conservará en tu historial porque aún está pendiente.'
+          : 'El pedido se cancelará y se eliminará de tu lista.',
       confirmLabel: 'Sí, cancelar pedido',
       cancelLabel: 'Volver',
       onConfirm: async () => {
-        const canceled = await onCancelOrder(o.id)
-        if (!canceled) return
+        const outcome = await onCancelOrder(o.id)
+        if (!outcome) return
         setDetailOrder(null)
-        notify('Pedido cancelado.')
+        notify(outcome.retained
+          ? 'Pedido cancelado exitosamente; se conserva en el historial porque estaba pendiente.'
+          : 'Pedido cancelado exitosamente y eliminado del historial.')
       },
     })
   }

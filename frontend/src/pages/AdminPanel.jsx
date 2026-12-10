@@ -9,6 +9,7 @@ import { fileToResizedDataUrl } from '../utils/image'
 import { ORDER_STATUSES } from '../data/mockData'
 import { api, toOrder, toProduct, toUser } from '../utils/api'
 import { matchesQuery } from '../utils/search'
+import { useSessionState } from '../utils/usePersistentState'
 
 function Logo() {
   return (
@@ -45,7 +46,7 @@ const PRODUCT_SANITIZERS = {
 }
 
 export default function AdminPanel({ currentUser, products, setProducts, orders, setOrders, onLogout, onGoStore }) {
-  const [tab, setTab] = useState('productos')
+  const [tab, setTab] = useSessionState('techcore:admin-tab', 'productos')
   const [menuOpen, setMenuOpen] = useState(false)
   const [msg, setMsg] = useState('')
   const [productError, setProductError] = useState('')
@@ -348,23 +349,26 @@ export default function AdminPanel({ currentUser, products, setProducts, orders,
 
   const handleDeleteOrder = (order) => {
     if (!isAdmin) return
-    const mercadoPagoPending = order.paymentMethod === 'Mercado Pago' && order.paymentStatus === 'Pendiente'
+    const paymentPending = order.paymentStatus === 'Pendiente'
+    const orderPending = order.status === 'Pendiente'
     confirmModal.ask({
-      title: mercadoPagoPending ? 'Cancelar pago de Mercado Pago' : 'Eliminar pedido',
+      title: paymentPending ? 'Cancelar pago de Mercado Pago' : 'Cancelar pedido',
       detail: `${orderCode(order)} · ${buyerOf(order).name}`,
-      message: mercadoPagoPending
-        ? 'Se solicitará a Mercado Pago cancelar el pago. Si ya está en proceso, no se podrá cancelar y el pedido permanecerá.'
-        : 'El pedido se eliminará de la lista y esta acción no se puede deshacer.',
+      message: paymentPending
+        ? 'Se solicitará a Mercado Pago cancelar el pago. El pedido se conservará si el pago sigue pendiente o en proceso.'
+        : orderPending
+          ? 'El pedido se marcará como cancelado y se conservará porque aún está pendiente.'
+          : 'El pedido se cancelará y se eliminará de la lista.',
       onConfirm: async () => {
         try {
           const data = await api(`/pedidos/${order.id}`, { method: 'DELETE', user: currentUser })
           if (data.pedido) {
             const updated = toOrder(data.pedido)
             setOrders((prev) => prev.map((item) => item.id === order.id ? updated : item))
-            notify('El pedido de Mercado Pago se conserva en el historial.')
+            notify('Pedido cancelado; se conserva en el historial porque estaba pendiente.')
           } else {
             setOrders((prev) => prev.filter((item) => item.id !== order.id))
-            notify('Pedido eliminado.')
+            notify('Pedido cancelado y eliminado.')
           }
         } catch (error) {
           setProductError(error.message)
@@ -681,19 +685,17 @@ export default function AdminPanel({ currentUser, products, setProducts, orders,
                             Ver detalle
                           </button>
                           {isAdmin ? (
-                            o.paymentMethod === 'Mercado Pago' ? (
-                              o.paymentStatus === 'Pendiente' && (
-                                <button
-                                  type="button"
-                                  className="btn btn-danger"
-                                  onClick={() => handleDeleteOrder(o)}
-                                >
-                                  Cancelar pago
-                                </button>
-                              )
-                            ) : (
+                            !(
+                              o.paymentMethod === 'Mercado Pago'
+                              && ['Aprobado', 'Aprobado - revisar inventario', 'Reembolso parcial', 'Reembolsado', 'Contracargo']
+                                .includes(o.paymentStatus)
+                            ) && (
                               <button type="button" className="btn btn-danger" onClick={() => handleDeleteOrder(o)}>
-                                Eliminar
+                                {o.paymentStatus === 'Pendiente'
+                                  ? 'Cancelar pago'
+                                  : o.status === 'Pendiente'
+                                    ? 'Cancelar'
+                                    : 'Cancelar y eliminar'}
                               </button>
                             )
                           ) : (

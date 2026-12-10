@@ -44,7 +44,7 @@ function validateCheckoutField(name, value) {
 
 function paymentMessage(order) {
   if (order.estado_pago === 'Aprobado') {
-    return 'Mercado Pago confirmó el pago. Tu pedido está confirmado.'
+    return 'Pedido realizado con éxito. Mercado Pago confirmó el pago.'
   }
   if (order.estado_pago === 'Aprobado - revisar inventario') {
     return 'Mercado Pago confirmó el cobro. Estamos revisando la disponibilidad del pedido.'
@@ -232,7 +232,7 @@ export default function Checkout({ currentUser, items, onBack, onPurchaseComplet
           >
             <strong>
               {result.estado_pago === 'Aprobado'
-                ? '¡Compra confirmada!'
+                ? '¡Pedido realizado con éxito!'
                 : ['Rechazado', 'Vencido', 'Error'].includes(result.estado_pago)
                   ? 'Pago no completado'
                   : result.estado_pago === 'Pendiente'

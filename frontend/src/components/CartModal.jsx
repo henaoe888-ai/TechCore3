@@ -1,4 +1,4 @@
-export default function CartModal({ items, orders, onClose, onRemove, onCheckout }) {
+export default function CartModal({ items, orders, onClose, onChangeQty, onRemove, onCheckout }) {
   const total = items.reduce((sum, i) => sum + i.price * i.qty, 0)
   const sortedOrders = [...orders].sort((a, b) => b.id - a.id)
 
@@ -23,8 +23,27 @@ export default function CartModal({ items, orders, onClose, onRemove, onCheckout
                   </span>
                   <span className="line-actions">
                     ${(i.price * i.qty).toLocaleString('es-CO')}
+                    <span className="qty-control">
+                      <button
+                        type="button"
+                        className="btn"
+                        aria-label={`Quitar una unidad de ${i.name}`}
+                        onClick={() => onChangeQty(i.id, -1)}
+                      >
+                        −
+                      </button>
+                      <span>{i.qty}</span>
+                      <button
+                        type="button"
+                        className="btn"
+                        aria-label={`Agregar una unidad de ${i.name}`}
+                        onClick={() => onChangeQty(i.id, 1)}
+                      >
+                        +
+                      </button>
+                    </span>
                     <button type="button" className="btn btn-danger" onClick={() => onRemove(i.id)}>
-                      Quitar
+                      Quitar todo
                     </button>
                   </span>
                 </li>

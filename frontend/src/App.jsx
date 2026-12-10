@@ -28,25 +28,54 @@ function getSavedUser() {
   }
 }
 
+function getInitialPage() {
+  const params = new URLSearchParams(window.location.search)
+  const savedUser = getSavedUser()
+  const hasResetToken = params.has('token')
+  const isRecoverPath = window.location.pathname.replace(/\/+$/, '').endsWith('/recuperar-contrasena')
+  if (hasResetToken || isRecoverPath) return 'login'
+  if (params.has('pedido_id') && savedUser?.role === 'Cliente') return 'checkout'
+
+  const publicPages = ['inicio', 'servicios', 'nosotros', 'contacto']
+  let savedPage = ''
+  try {
+    savedPage = sessionStorage.getItem('techcore:page') || ''
+  } catch {
+    return savedUser?.role === 'Cliente' ? 'cliente' : 'inicio'
+  }
+
+  if (savedUser?.role === 'Cliente') {
+    return ['cliente', 'checkout', ...publicPages].includes(savedPage) ? savedPage : 'cliente'
+  }
+  if (savedUser?.role === 'Administrador' || savedUser?.role === 'Empleado') {
+    return ['admin', ...publicPages].includes(savedPage) ? savedPage : 'admin'
+  }
+  return ['login', ...publicPages].includes(savedPage) ? savedPage : 'inicio'
+}
+
+function getSavedCart(user) {
+  if (user?.role !== 'Cliente') return []
+  try {
+    const saved = JSON.parse(sessionStorage.getItem('techcore:cart') || 'null')
+    if (saved?.userId !== user.id || !Array.isArray(saved.items)) return []
+    return saved.items.filter((item) =>
+      Number.isInteger(item.id) && item.id > 0 && Number.isInteger(item.qty) && item.qty > 0
+    )
+  } catch {
+    sessionStorage.removeItem('techcore:cart')
+    return []
+  }
+}
+
 function App() {
-  const [currentPage, setCurrentPage] = useState(
-    () => {
-      const params = new URLSearchParams(window.location.search)
-      const hasResetToken = params.has('token')
-      const isRecoverPath = window.location.pathname.replace(/\/+$/, '').endsWith('/recuperar-contrasena')
-      if (hasResetToken || isRecoverPath) return 'login'
-      const savedUser = getSavedUser()
-      if (params.has('pedido_id') && savedUser?.role === 'Cliente') return 'checkout'
-      return savedUser?.role === 'Cliente' ? 'cliente' : 'inicio'
-    }
-  )
+  const [currentPage, setCurrentPage] = useState(getInitialPage)
 
   const [products, setProducts] = usePersistentState('techcore:products', initialProducts)
   const [orders, setOrders] = useState([])
 
   const [currentUser, setCurrentUser] = useState(getSavedUser)
-  const [cart, setCart] = useState([])
-  const cartRef = useRef([])
+  const [cart, setCart] = useState(() => getSavedCart(getSavedUser()))
+  const cartRef = useRef(cart)
   const [cartOpen, setCartOpen] = useState(false)
   const [notice, setNotice] = useState('')
   const [catalogError, setCatalogError] = useState('')
@@ -65,6 +94,19 @@ function App() {
     if (currentUser) sessionStorage.setItem('techcore:session', JSON.stringify(currentUser))
     else sessionStorage.removeItem('techcore:session')
   }, [currentUser])
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('techcore:page', currentPage)
+      if (currentUser?.role === 'Cliente') {
+        sessionStorage.setItem('techcore:cart', JSON.stringify({ userId: currentUser.id, items: cart }))
+      } else {
+        sessionStorage.removeItem('techcore:cart')
+      }
+    } catch {
+      setNotice('No se pudo guardar la página o el carrito de esta sesión.')
+    }
+  }, [cart, currentPage, currentUser])
 
   const ownOrders = currentUser
     ? orders.filter((o) => (o.userEmail ? o.userEmail === currentUser.email : o.userId === currentUser.id))
@@ -138,6 +180,7 @@ function App() {
     setCurrentUser(null)
     cartRef.current = []
     setCart([])
+    sessionStorage.removeItem('techcore:cart')
     setCartOpen(false)
     setCurrentPage('inicio')
   }
@@ -232,10 +275,11 @@ function App() {
       if (data.pedido) {
         const updated = toOrder(data.pedido)
         setOrders((previous) => [updated, ...previous.filter((order) => order.id !== id)])
+        return { retained: true }
       } else {
         setOrders((previous) => previous.filter((order) => order.id !== id))
+        return { retained: false }
       }
-      return true
     } catch (error) {
       setNotice(error.message)
       return false
@@ -339,6 +383,7 @@ function App() {
           items={cartItems}
           orders={ownOrders}
           onClose={() => setCartOpen(false)}
+          onChangeQty={handleChangeQty}
           onRemove={handleRemoveFromCart}
           onCheckout={handleGoToCheckout}
         />

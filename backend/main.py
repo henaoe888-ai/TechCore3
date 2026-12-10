@@ -997,6 +997,7 @@ def eliminar_pedido(pedido_id: int, db: Session = Depends(get_db),
     elif usuario.rol != "Administrador":
         raise HTTPException(status_code=403, detail="No tienes permiso para eliminar pedidos")
 
+    pedido_estaba_pendiente = pedido.estado == "Pendiente" or pedido.estado_pago == "Pendiente"
     if pedido.metodo_pago == "Mercado Pago":
         estados_pagados = ("Aprobado", "Aprobado - revisar inventario", "Reembolso parcial", "Reembolsado", "Contracargo")
         if pedido.estado_pago in estados_pagados:
@@ -1025,9 +1026,14 @@ def eliminar_pedido(pedido_id: int, db: Session = Depends(get_db),
                 )
             _actualizar_pedido_mercadopago(db, pedido, mercado_pago_order)
             db.commit()
+
+    if pedido_estaba_pendiente:
+        _restaurar_stock_pedido(db, pedido)
+        pedido.estado = "Cancelado"
+        db.commit()
         db.refresh(pedido)
         return {
-            "message": "El pedido de Mercado Pago se conserva en el historial.",
+            "message": "Pedido cancelado; se conserva en el historial porque estaba pendiente.",
             "pedido": PedidoOut.model_validate(pedido).model_dump(mode="json"),
         }
 
