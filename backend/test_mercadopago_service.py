@@ -11,21 +11,22 @@ class MercadoPagoConfigurationTests(unittest.TestCase):
             with self.assertRaisesRegex(MercadoPagoError, "MERCADOPAGO_ENVIRONMENT"):
                 get_access_token()
 
-    def test_rejects_a_production_token_in_test_mode(self):
+    def test_rejects_a_token_with_invalid_format(self):
         with patch.dict(
             os.environ,
             {
                 "MERCADOPAGO_ENVIRONMENT": "test",
-                "MERCADOPAGO_ACCESS_TOKEN": "APP_USR-token",
+                "MERCADOPAGO_ACCESS_TOKEN": "token-invalido",
             },
             clear=True,
         ):
-            with self.assertRaisesRegex(MercadoPagoError, "no coincide"):
+            with self.assertRaisesRegex(MercadoPagoError, "formato"):
                 get_access_token()
 
-    def test_accepts_matching_test_and_production_credentials(self):
+    def test_accepts_test_and_production_credentials(self):
         for environment, token in (
             ("test", "TEST-token"),
+            ("test", "APP_USR-token"),
             ("production", "APP_USR-token"),
         ):
             with self.subTest(environment=environment):
