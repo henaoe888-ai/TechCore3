@@ -116,7 +116,7 @@ export default function ClientPanel({
       detail: `Pedido ${orderCode(o)}`,
       message: o.paymentMethod === 'Mercado Pago'
         ? 'Se solicitará a Mercado Pago cancelar el pago. Si sigue pendiente o en proceso, el pedido se conservará en tu historial.'
-        : o.status === 'Pendiente'
+        : o.status === 'Pendiente' || o.paymentStatus === 'Pendiente'
           ? 'El pedido se marcará como cancelado y se conservará en tu historial porque aún está pendiente.'
           : 'El pedido se cancelará y se eliminará de tu lista.',
       confirmLabel: 'Sí, cancelar pedido',

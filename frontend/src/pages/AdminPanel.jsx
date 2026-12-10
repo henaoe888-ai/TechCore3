@@ -349,12 +349,17 @@ export default function AdminPanel({ currentUser, products, setProducts, orders,
 
   const handleDeleteOrder = (order) => {
     if (!isAdmin) return
-    const paymentPending = order.paymentStatus === 'Pendiente'
-    const orderPending = order.status === 'Pendiente'
+    const mercadoPagoPending = order.paymentMethod === 'Mercado Pago' && order.paymentStatus === 'Pendiente'
+    const orderPending = order.status === 'Pendiente' || order.paymentStatus === 'Pendiente'
+    const alreadyCanceled = order.status === 'Cancelado'
     confirmModal.ask({
-      title: paymentPending ? 'Cancelar pago de Mercado Pago' : 'Cancelar pedido',
+      title: mercadoPagoPending
+        ? 'Cancelar pago de Mercado Pago'
+        : alreadyCanceled
+          ? 'Eliminar pedido cancelado'
+          : 'Cancelar pedido',
       detail: `${orderCode(order)} · ${buyerOf(order).name}`,
-      message: paymentPending
+      message: mercadoPagoPending
         ? 'Se solicitará a Mercado Pago cancelar el pago. El pedido se conservará si el pago sigue pendiente o en proceso.'
         : orderPending
           ? 'El pedido se marcará como cancelado y se conservará porque aún está pendiente.'
@@ -691,9 +696,11 @@ export default function AdminPanel({ currentUser, products, setProducts, orders,
                                 .includes(o.paymentStatus)
                             ) && (
                               <button type="button" className="btn btn-danger" onClick={() => handleDeleteOrder(o)}>
-                                {o.paymentStatus === 'Pendiente'
+                                {o.paymentMethod === 'Mercado Pago' && o.paymentStatus === 'Pendiente'
                                   ? 'Cancelar pago'
-                                  : o.status === 'Pendiente'
+                                  : o.status === 'Cancelado'
+                                    ? 'Eliminar pedido'
+                                  : o.status === 'Pendiente' || o.paymentStatus === 'Pendiente'
                                     ? 'Cancelar'
                                     : 'Cancelar y eliminar'}
                               </button>

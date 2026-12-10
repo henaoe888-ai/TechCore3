@@ -63,6 +63,8 @@ El asistente utiliza la API de Gemini desde el backend mediante generateContent.
 
 El frontend organiza las preguntas en una cola para enviarlas de una en una, en el orden en que se escribieron. Mantiene visible la pregunta si ocurre un error y permite seguir escribiendo mientras llega una respuesta. Los tiempos de espera y los errores de autenticación, cuota o conexión muestran mensajes entendibles.
 
+La sección actual, la pestaña de los paneles y el carrito de cliente se conservan al recargar la misma pestaña del navegador. La sesión y el carrito no se trasladan a otras pestañas ni se conservan al cerrar la pestaña.
+
 ## Checkout Pro de Mercado Pago
 
 El checkout crea una order en la API de Mercado Pago y redirige al comprador al entorno seguro de Checkout Pro. El backend calcula precios y totales desde la base de datos, reserva el inventario mientras el pago está pendiente y solo marca el pedido como aprobado al verificar la order con Mercado Pago. Las notificaciones Webhook se validan con la firma secreta; una redirección del navegador por sí sola nunca confirma el pago.
@@ -91,6 +93,8 @@ En Render configura las variables del backend `MERCADOPAGO_ENVIRONMENT`, `MERCAD
 Prueba primero en modo de prueba de Mercado Pago. Para cobrar de verdad, completa la habilitación de producción en Mercado Pago y reemplaza el token de prueba y la firma de Webhooks por los de producción. El backend no permite iniciar checkout si faltan el token o la firma.
 
 Los valores y existencias del pedido se calculan en el backend. Al migrar una base de datos existente, las existencias de productos se inicializan en cero: ingresa las cantidades reales desde el panel de administración antes de probar una compra.
+
+Al cancelar, los pedidos que estaban pendientes se marcan como cancelados y quedan en el historial; solo se eliminan después de confirmar que ya no están pendientes. Los pedidos con pago aprobado no se pueden eliminar sin gestionar primero el reembolso.
 
 ## Validación
 
