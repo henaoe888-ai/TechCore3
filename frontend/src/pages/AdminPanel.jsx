@@ -45,6 +45,157 @@ const PRODUCT_SANITIZERS = {
   stock: (value) => String(value).replace(/\D/g, ''),
 }
 
+const REFUNDED_PAYMENT_STATUSES = ['Reembolso parcial', 'Reembolsado', 'Contracargo']
+
+function isConfirmedSale(order) {
+  if (REFUNDED_PAYMENT_STATUSES.includes(order.paymentStatus)) return false
+  if (['Aprobado', 'Aprobado - revisar inventario'].includes(order.paymentStatus)) return true
+  return order.paymentMethod !== 'Mercado Pago' && order.status === 'Realizado'
+}
+
+function SalesReport({ orders }) {
+  const sales = orders.filter(isConfirmedSale)
+  const saleTotal = (order) => order.total > 0
+    ? order.total
+    : order.items.reduce((sum, item) => sum + item.price * item.qty, 0)
+  const revenue = sales.reduce((sum, order) => sum + saleTotal(order), 0)
+  const unitsSold = sales.reduce(
+    (sum, order) => sum + order.items.reduce((itemSum, item) => itemSum + item.qty, 0),
+    0
+  )
+  const averageOrder = sales.length ? revenue / sales.length : 0
+  const today = new Date()
+  const months = Array.from({ length: 6 }, (_, index) => {
+    const date = new Date(today.getFullYear(), today.getMonth() - 5 + index, 1)
+    return {
+      year: date.getFullYear(),
+      month: date.getMonth(),
+      label: date.toLocaleDateString('es-CO', { month: 'short' }).replace('.', ''),
+      revenue: 0,
+    }
+  })
+
+  const monthlySales = sales.reduce((result, order) => {
+    const orderDate = new Date(`${order.date}T00:00:00`)
+    if (Number.isNaN(orderDate.getTime())) return result
+    const month = result.find(
+      (entry) => entry.year === orderDate.getFullYear() && entry.month === orderDate.getMonth()
+    )
+    if (month) month.revenue += saleTotal(order)
+    return result
+  }, months)
+  const maxMonthlyRevenue = Math.max(...monthlySales.map((month) => month.revenue), 0)
+  const bestSellers = new Map()
+  sales.forEach((order) => {
+    order.items.forEach((item) => {
+      bestSellers.set(item.name, (bestSellers.get(item.name) || 0) + item.qty)
+    })
+  })
+  const topProducts = [...bestSellers.entries()]
+    .map(([name, quantity]) => ({ name, quantity }))
+    .sort((a, b) => b.quantity - a.quantity)
+    .slice(0, 5)
+  const maxProductQuantity = topProducts[0]?.quantity || 0
+  const money = (amount) => `$${Math.round(amount).toLocaleString('es-CO')}`
+  const compactMoney = (amount) => {
+    if (amount >= 1000000) return `$${(amount / 1000000).toFixed(1)} M`
+    if (amount >= 1000) return `$${(amount / 1000).toFixed(0)} mil`
+    return money(amount)
+  }
+
+  return (
+    <section className="sales-report" aria-label="Reporte de ventas">
+      <header className="sales-report-heading">
+        <div>
+          <span className="eyebrow">Analítica de ventas</span>
+          <h2>Rendimiento de la tienda</h2>
+          <p>Resumen basado en pedidos con pago confirmado o entrega realizada.</p>
+        </div>
+      </header>
+
+      <div className="stats-grid sales-stats-grid">
+        <article className="stat-card sales-stat-card">
+          <span>Ingresos confirmados</span>
+          <strong>{money(revenue)}</strong>
+          <small>Acumulado histórico</small>
+        </article>
+        <article className="stat-card sales-stat-card">
+          <span>Pedidos confirmados</span>
+          <strong>{sales.length.toLocaleString('es-CO')}</strong>
+          <small>Ventas completadas</small>
+        </article>
+        <article className="stat-card sales-stat-card">
+          <span>Unidades vendidas</span>
+          <strong>{unitsSold.toLocaleString('es-CO')}</strong>
+          <small>En pedidos confirmados</small>
+        </article>
+        <article className="stat-card sales-stat-card">
+          <span>Ticket promedio</span>
+          <strong>{money(averageOrder)}</strong>
+          <small>Por pedido confirmado</small>
+        </article>
+      </div>
+
+      <div className="sales-charts-grid">
+        <section className="panel-card sales-chart-card" aria-labelledby="monthly-sales-title">
+          <div className="sales-chart-heading">
+            <div>
+              <h3 id="monthly-sales-title">Ventas por mes</h3>
+              <p>Ingresos confirmados en los últimos seis meses</p>
+            </div>
+            <span className="sales-chart-legend"><i /> Ingresos</span>
+          </div>
+          <div className="sales-bar-chart" role="img" aria-label="Gráfico de ingresos confirmados por mes">
+            {monthlySales.map((month) => {
+              const height = maxMonthlyRevenue ? (month.revenue / maxMonthlyRevenue) * 100 : 0
+              return (
+                <div className="sales-bar-column" key={`${month.year}-${month.month}`}>
+                  <span className="sales-bar-value">{compactMoney(month.revenue)}</span>
+                  <div className="sales-bar-track">
+                    <div
+                      className="sales-bar"
+                      style={{ height: `${height}%` }}
+                      title={`${month.label} ${month.year}: ${money(month.revenue)}`}
+                    />
+                  </div>
+                  <span className="sales-bar-label">{month.label}</span>
+                </div>
+              )
+            })}
+          </div>
+          {sales.length === 0 && <p className="sales-chart-empty">Aún no hay ventas confirmadas para mostrar.</p>}
+        </section>
+
+        <section className="panel-card sales-chart-card" aria-labelledby="best-products-title">
+          <div className="sales-chart-heading">
+            <div>
+              <h3 id="best-products-title">Productos más vendidos</h3>
+              <p>Unidades de pedidos confirmados</p>
+            </div>
+          </div>
+          {topProducts.length === 0 ? (
+            <p className="sales-chart-empty">Aún no hay productos vendidos.</p>
+          ) : (
+            <ol className="top-products-list">
+              {topProducts.map((product) => (
+                <li key={product.name}>
+                  <div className="top-product-label">
+                    <strong title={product.name}>{product.name}</strong>
+                    <span>{product.quantity} un.</span>
+                  </div>
+                  <div className="top-product-track">
+                    <div style={{ width: `${(product.quantity / maxProductQuantity) * 100}%` }} />
+                  </div>
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+      </div>
+    </section>
+  )
+}
+
 export default function AdminPanel({ currentUser, products, setProducts, orders, setOrders, onLogout, onGoStore }) {
   const [tab, setTab] = useSessionState('techcore:admin-tab', 'productos')
   const [menuOpen, setMenuOpen] = useState(false)
@@ -376,6 +527,7 @@ export default function AdminPanel({ currentUser, products, setProducts, orders,
         { id: 'usuarios', label: 'Usuarios', count: allUsers.length },
         { id: 'productos', label: 'Productos', count: products.length },
         { id: 'pedidos', label: 'Pedidos', count: orders.length },
+        { id: 'reportes', label: 'Reporte de ventas' },
         { id: 'clientes', label: 'Clientes', count: clients.length },
         { id: 'empleados', label: 'Empleados', count: employees.length },
       ]
@@ -384,7 +536,11 @@ export default function AdminPanel({ currentUser, products, setProducts, orders,
         { id: 'pedidos', label: 'Pedidos', count: orders.length },
         { id: 'clientes', label: 'Usuarios', count: clients.length },
       ]
-  const current = menu.find((m) => m.id === tab)
+  const current = menu.find((m) => m.id === tab) || menu[0]
+
+  useEffect(() => {
+    if (!isAdmin && tab === 'reportes') setTab('productos')
+  }, [isAdmin, setTab, tab])
 
   const goTab = (id) => {
     setTab(id)
@@ -499,7 +655,7 @@ export default function AdminPanel({ currentUser, products, setProducts, orders,
               onClick={() => goTab(m.id)}
             >
               <span>{m.label}</span>
-              <span className="side-count">{m.count}</span>
+              {m.count !== undefined && <span className="side-count">{m.count}</span>}
             </button>
           ))}
         </nav>
@@ -539,6 +695,8 @@ export default function AdminPanel({ currentUser, products, setProducts, orders,
         {msg && <div className="alert alert-success">{msg}</div>}
         {productError && <div className="alert alert-error">{productError}</div>}
         {usersError && <div className="alert alert-error">{usersError}</div>}
+
+        {tab === 'reportes' && isAdmin && <SalesReport orders={allOrders} />}
 
         {tab === 'productos' && (
           <div>
