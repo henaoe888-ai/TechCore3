@@ -74,7 +74,7 @@ El checkout crea una order en la API de Mercado Pago y redirige al comprador al 
 No se requiere una Public Key ni un SDK en el frontend para este flujo. Configura únicamente estas variables **en el backend**:
 
 - `MERCADOPAGO_ACCESS_TOKEN`: token de acceso privado de la aplicación de Mercado Pago. Para pruebas usa el token de prueba y compradores de prueba.
-- `MERCADOPAGO_ENVIRONMENT`: obligatorio; usa `test` con un token que empiece por `TEST-`, o `production` con un token que empiece por `APP_USR-`. La API rechaza el checkout si no coinciden.
+- `MERCADOPAGO_ENVIRONMENT`: obligatorio; usa `test` con un token que empiece por `TEST-`, o `production` con un token que empiece por `APP_USR-`. El backend bloquea el checkout si no coinciden.
 - `MERCADOPAGO_WEBHOOK_SECRET`: firma secreta que Mercado Pago genera al configurar Webhooks.
 - `FRONTEND_URL`: URL pública de la tienda; se usa para los retornos de Checkout Pro y recuperación de contraseña.
 
