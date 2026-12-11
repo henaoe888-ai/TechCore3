@@ -87,7 +87,7 @@ class EstadoPedidoIn(BaseModel):
 
 class ItemIn(BaseModel):
     producto_id: int
-    cantidad: int = Field(gt=0, le=99)
+    cantidad: int = Field(gt=0, le=100)
 
 
 class PedidoIn(BaseModel):
@@ -102,6 +102,13 @@ class CheckoutIn(BaseModel):
     ciudad: str = Field(min_length=2, max_length=80)
     departamento: str = Field(min_length=2, max_length=80)
     items: list[ItemIn] = Field(min_length=1)
+
+    @field_validator("items")
+    @classmethod
+    def validar_cantidad_total(cls, value: list[ItemIn]) -> list[ItemIn]:
+        if sum(item.cantidad for item in value) > 100:
+            raise ValueError("Cada pedido permite un máximo de 100 unidades en total.")
+        return value
 
     @field_validator("nombre_cliente", "telefono", "direccion", "ciudad", "departamento")
     @classmethod

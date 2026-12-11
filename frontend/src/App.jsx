@@ -202,6 +202,14 @@ function App() {
       const currentProduct = toProduct(await api(`/productos/${product.id}`))
       setProducts((previous) => previous.map((item) => item.id === currentProduct.id ? currentProduct : item))
       const currentQty = cartRef.current.find((item) => item.id === currentProduct.id)?.qty ?? 0
+      const cartTotal = cartRef.current.reduce((sum, item) => sum + item.qty, 0)
+      if (cartTotal + quantity > 100) {
+        setStockAlert({
+          title: 'Límite por pedido',
+          message: 'Cada pedido permite hasta 100 unidades en total. Finaliza este pedido para empezar otro.',
+        })
+        return
+      }
       if (currentProduct.stock <= 0) {
         setStockAlert({
           title: 'Producto agotado',
@@ -223,10 +231,10 @@ function App() {
         const found = previous.find((item) => item.id === currentProduct.id)
         if (found) {
           return previous.map((item) => item.id === currentProduct.id
-            ? { ...item, qty: Math.min(99, item.qty + quantity) }
+            ? { ...item, qty: item.qty + quantity }
             : item)
         }
-        return [...previous, { id: currentProduct.id, qty: Math.min(99, quantity) }]
+        return [...previous, { id: currentProduct.id, qty: quantity }]
       })
     } catch (error) {
       if (error.status === 404) {
@@ -250,9 +258,23 @@ function App() {
         .filter((cartItem) => cartItem.qty > 0))
       return
     }
+    if (cartRef.current.reduce((sum, cartItem) => sum + cartItem.qty, 0) >= 100) {
+      setStockAlert({
+        title: 'Límite por pedido',
+        message: 'Cada pedido permite hasta 100 unidades en total. Finaliza este pedido para empezar otro.',
+      })
+      return
+    }
     try {
       const currentProduct = toProduct(await api(`/productos/${id}`))
       setProducts((previous) => previous.map((product) => product.id === id ? currentProduct : product))
+      if (cartRef.current.reduce((sum, cartItem) => sum + cartItem.qty, 0) >= 100) {
+        setStockAlert({
+          title: 'Límite por pedido',
+          message: 'Cada pedido permite hasta 100 unidades en total. Finaliza este pedido para empezar otro.',
+        })
+        return
+      }
       const currentQty = cartRef.current.find((cartItem) => cartItem.id === id)?.qty ?? 0
       if (currentProduct.stock <= currentQty) {
         setStockAlert({
@@ -271,13 +293,59 @@ function App() {
     }
   }
 
+  const handleSetQty = async (id, quantity) => {
+    const item = cartRef.current.find((cartItem) => cartItem.id === id)
+    if (!item || !Number.isInteger(quantity) || quantity < 1) return false
+    const otherItemsTotal = cartRef.current
+      .filter((cartItem) => cartItem.id !== id)
+      .reduce((sum, cartItem) => sum + cartItem.qty, 0)
+    if (otherItemsTotal + quantity > 100) {
+      setStockAlert({
+        title: 'Límite por pedido',
+        message: 'Cada pedido permite hasta 100 unidades en total. Finaliza este pedido para empezar otro.',
+      })
+      return false
+    }
+
+    try {
+      const currentProduct = toProduct(await api(`/productos/${id}`))
+      setProducts((previous) => previous.map((product) => product.id === id ? currentProduct : product))
+      const currentOtherItemsTotal = cartRef.current
+        .filter((cartItem) => cartItem.id !== id)
+        .reduce((sum, cartItem) => sum + cartItem.qty, 0)
+      if (currentOtherItemsTotal + quantity > 100) {
+        setStockAlert({
+          title: 'Límite por pedido',
+          message: 'Cada pedido permite hasta 100 unidades en total. Finaliza este pedido para empezar otro.',
+        })
+        return false
+      }
+      if (quantity > currentProduct.stock) {
+        setStockAlert({
+          title: 'Stock insuficiente',
+          message: `Solo quedan ${currentProduct.stock} unidades disponibles de ${currentProduct.name}.`,
+        })
+        return false
+      }
+      updateCart((previous) => previous.map((cartItem) => cartItem.id === id
+        ? { ...cartItem, qty: quantity }
+        : cartItem))
+      return true
+    } catch (error) {
+      setNotice(error.message)
+      return false
+    }
+  }
+
+  const handleOrderCreated = () => {
+    cartRef.current = []
+    setCart([])
+    sessionStorage.removeItem('techcore:cart')
+  }
+
   const handlePurchaseComplete = useCallback(async (order) => {
     const mappedOrder = toOrder(order)
     setOrders((previous) => [mappedOrder, ...previous.filter((item) => item.id !== mappedOrder.id)])
-    if (order.estado_pago === 'Aprobado') {
-      cartRef.current = []
-      setCart([])
-    }
     try {
       const productData = await api('/productos')
       setProducts(productData.map(toProduct))
@@ -288,6 +356,13 @@ function App() {
   }, [setProducts])
 
   const handleGoToCheckout = () => {
+    if (cartRef.current.reduce((sum, item) => sum + item.qty, 0) > 100) {
+      setStockAlert({
+        title: 'Límite por pedido',
+        message: 'Reduce el carrito a un máximo de 100 unidades antes de continuar.',
+      })
+      return
+    }
     setCartOpen(false)
     setCurrentPage('checkout')
   }
@@ -351,6 +426,7 @@ function App() {
             currentUser={currentUser}
             items={cartItems}
             onBack={() => setCurrentPage('inicio')}
+            onOrderCreated={handleOrderCreated}
             onPurchaseComplete={handlePurchaseComplete}
           />
         )}
@@ -368,6 +444,7 @@ function App() {
           orders={ownOrders}
           onClose={() => setCartOpen(false)}
           onChangeQty={handleChangeQty}
+          onSetQty={handleSetQty}
           onRemove={handleRemoveFromCart}
           onCheckout={handleGoToCheckout}
         />

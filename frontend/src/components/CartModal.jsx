@@ -1,5 +1,44 @@
-export default function CartModal({ items, orders, onClose, onChangeQty, onRemove, onCheckout }) {
+import { useEffect, useState } from 'react'
+
+function QuantityInput({ item, max, onSetQty }) {
+  const [value, setValue] = useState(String(item.qty))
+
+  useEffect(() => {
+    setValue(String(item.qty))
+  }, [item.qty])
+
+  const commitValue = async () => {
+    const quantity = Number(value)
+    if (!Number.isInteger(quantity) || quantity < 1) {
+      setValue(String(item.qty))
+      return
+    }
+    if (quantity === item.qty) return
+    const accepted = await onSetQty(item.id, quantity)
+    if (!accepted) setValue(String(item.qty))
+  }
+
+  return (
+    <input
+      className="cart-quantity-input"
+      type="number"
+      min="1"
+      max={max}
+      step="1"
+      value={value}
+      aria-label={`Cantidad de ${item.name}`}
+      onChange={(event) => setValue(event.target.value)}
+      onBlur={commitValue}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter') event.currentTarget.blur()
+      }}
+    />
+  )
+}
+
+export default function CartModal({ items, orders, onClose, onChangeQty, onSetQty, onRemove, onCheckout }) {
   const total = items.reduce((sum, i) => sum + i.price * i.qty, 0)
+  const totalQuantity = items.reduce((sum, item) => sum + item.qty, 0)
   const sortedOrders = [...orders].sort((a, b) => b.id - a.id)
 
   return (
@@ -32,12 +71,17 @@ export default function CartModal({ items, orders, onClose, onChangeQty, onRemov
                       >
                         −
                       </button>
-                      <span>{i.qty}</span>
+                      <QuantityInput
+                        item={i}
+                        max={Math.min(i.stock, 100 - totalQuantity + i.qty)}
+                        onSetQty={onSetQty}
+                      />
                       <button
                         type="button"
                         className="btn"
                         aria-label={`Agregar una unidad de ${i.name}`}
                         onClick={() => onChangeQty(i.id, 1)}
+                        disabled={i.stock <= i.qty || totalQuantity >= 100}
                       >
                         +
                       </button>
@@ -53,7 +97,18 @@ export default function CartModal({ items, orders, onClose, onChangeQty, onRemov
               <span>Total</span>
               <strong>${total.toLocaleString('es-CO')}</strong>
             </div>
-            <button type="button" className="btn btn-primary" style={{ width: '100%' }} onClick={onCheckout}>
+            <p className="cart-order-limit">
+              {totalQuantity > 100
+                ? `Reduce el carrito a 100 unidades o menos para continuar (${totalQuantity} seleccionadas).`
+                : `${totalQuantity} de 100 unidades en este pedido. Para comprar más, completa este pedido y crea otro.`}
+            </p>
+            <button
+              type="button"
+              className="btn btn-primary"
+              style={{ width: '100%' }}
+              onClick={onCheckout}
+              disabled={totalQuantity > 100}
+            >
               Continuar al checkout
             </button>
           </>

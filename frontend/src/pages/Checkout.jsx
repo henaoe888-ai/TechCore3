@@ -86,7 +86,7 @@ function clearReturnOrderParam() {
   window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
 }
 
-export default function Checkout({ currentUser, items, onBack, onPurchaseComplete }) {
+export default function Checkout({ currentUser, items, onBack, onOrderCreated, onPurchaseComplete }) {
   const [touched, setTouched] = useState({})
   const [attempted, setAttempted] = useState(false)
   const [result, setResult] = useState(null)
@@ -213,6 +213,7 @@ export default function Checkout({ currentUser, items, onBack, onPurchaseComplet
           items: items.map((item) => ({ producto_id: item.id, cantidad: item.qty })),
         },
       })
+      onOrderCreated()
       window.location.assign(checkout.checkout_url)
     } catch (purchaseError) {
       setError(purchaseError.message)

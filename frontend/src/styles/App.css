@@ -1558,6 +1558,18 @@ textarea {
   gap: 10px;
 }
 
+.cart-quantity-input {
+  width: 68px;
+  padding: 6px 8px;
+  text-align: center;
+}
+
+.cart-order-limit {
+  margin: 0 0 14px;
+  color: var(--text);
+  font-size: 13px;
+}
+
 .line-total {
   display: flex;
   justify-content: space-between;
