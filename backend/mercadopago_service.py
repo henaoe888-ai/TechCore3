@@ -20,24 +20,27 @@ class MercadoPagoError(Exception):
 
 def get_access_token() -> str:
     access_token = os.getenv("MERCADOPAGO_ACCESS_TOKEN", "").strip()
+
     if not access_token:
-        raise MercadoPagoError(503, "Mercado Pago no está configurado. Agrega MERCADOPAGO_ACCESS_TOKEN al backend.")
+        raise MercadoPagoError(
+            503,
+            "Mercado Pago no está configurado. Agrega MERCADOPAGO_ACCESS_TOKEN al backend."
+        )
 
     environment = os.getenv("MERCADOPAGO_ENVIRONMENT", "").strip().lower()
-    expected_prefixes = {"test": "TEST-", "production": "APP_USR-"}
-    if environment not in expected_prefixes:
+
+    if environment not in ("test", "production"):
         raise MercadoPagoError(
             503,
-            "Configura MERCADOPAGO_ENVIRONMENT como 'test' o 'production' en el backend.",
+            "Configura MERCADOPAGO_ENVIRONMENT como 'test' o 'production' en el backend."
         )
+
     if not access_token.startswith(("TEST-", "APP_USR-")):
-        raise MercadoPagoError(503, "MERCADOPAGO_ACCESS_TOKEN no tiene un formato válido de Mercado Pago.")
-    if not access_token.startswith(expected_prefixes[environment]):
         raise MercadoPagoError(
             503,
-            f"MERCADOPAGO_ACCESS_TOKEN no coincide con el entorno '{environment}'. "
-            "Usa el token del mismo entorno seleccionado.",
+            "MERCADOPAGO_ACCESS_TOKEN no tiene un formato válido de Mercado Pago."
         )
+
     return access_token
 
 

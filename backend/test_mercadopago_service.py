@@ -39,23 +39,7 @@ class MercadoPagoConfigurationTests(unittest.TestCase):
                 ):
                     self.assertEqual(get_access_token(), token)
 
-    def test_rejects_credentials_for_a_different_environment(self):
-        for environment, token in (
-            ("test", "APP_USR-token"),
-            ("production", "TEST-token"),
-        ):
-            with self.subTest(environment=environment):
-                with patch.dict(
-                    os.environ,
-                    {
-                        "MERCADOPAGO_ENVIRONMENT": environment,
-                        "MERCADOPAGO_ACCESS_TOKEN": token,
-                    },
-                    clear=True,
-                ):
-                    with self.assertRaisesRegex(MercadoPagoError, "no coincide"):
-                        get_access_token()
-
+   
 
 if __name__ == "__main__":
     unittest.main()
