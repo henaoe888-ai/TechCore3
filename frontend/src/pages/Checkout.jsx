@@ -64,6 +64,28 @@ function paymentMessage(order) {
   return 'Estamos esperando la confirmación de Mercado Pago. El estado se actualizará al recibir su notificación.'
 }
 
+function matchesOrderItems(orderItems, cartItems) {
+  if (!Array.isArray(orderItems) || orderItems.length !== cartItems.length) return false
+
+  const unmatchedItems = [...orderItems]
+  return cartItems.every((cartItem) => {
+    const index = unmatchedItems.findIndex((orderItem) =>
+      (orderItem.nombre ?? orderItem.name) === cartItem.name
+      && (orderItem.precio ?? orderItem.price) === cartItem.price
+      && (orderItem.cantidad ?? orderItem.qty) === cartItem.qty
+    )
+    if (index === -1) return false
+    unmatchedItems.splice(index, 1)
+    return true
+  })
+}
+
+function clearReturnOrderParam() {
+  const url = new URL(window.location.href)
+  url.searchParams.delete('pedido_id')
+  window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`)
+}
+
 export default function Checkout({ currentUser, items, onBack, onPurchaseComplete }) {
   const [touched, setTouched] = useState({})
   const [attempted, setAttempted] = useState(false)
@@ -71,7 +93,9 @@ export default function Checkout({ currentUser, items, onBack, onPurchaseComplet
   const [busy, setBusy] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
-  const returnOrderId = new URLSearchParams(window.location.search).get('pedido_id')
+  const [returnOrderId, setReturnOrderId] = useState(
+    () => new URLSearchParams(window.location.search).get('pedido_id')
+  )
   const [form, setForm] = useState({
     nombre_cliente: `${currentUser.nombre} ${currentUser.apellido}`.trim(),
     correo_cliente: currentUser.email,
@@ -108,7 +132,8 @@ export default function Checkout({ currentUser, items, onBack, onPurchaseComplet
         }
         if (active && order) {
           await onPurchaseComplete(order)
-          window.history.replaceState({}, '', window.location.pathname)
+          clearReturnOrderParam()
+          setReturnOrderId(null)
         }
       } catch (loadError) {
         if (active) setError(loadError.message)
@@ -120,6 +145,19 @@ export default function Checkout({ currentUser, items, onBack, onPurchaseComplet
     loadReturnedOrder()
     return () => { active = false }
   }, [currentUser, onPurchaseComplete, returnOrderId])
+
+  useEffect(() => {
+    if (!result || items.length === 0 || matchesOrderItems(result.items, items)) return
+
+    setResult(null)
+    setError('')
+    setAttempted(false)
+    setTouched({})
+    if (returnOrderId) {
+      clearReturnOrderParam()
+      setReturnOrderId(null)
+    }
+  }, [items, result, returnOrderId])
 
   const updateField = (event) => {
     const { name, value } = event.target
